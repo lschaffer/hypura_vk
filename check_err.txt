@@ -1,0 +1,364 @@
+﻿cargo : warning: hypura-sys@0.1.0: cl : Befehlszeile warning D9002 : Unbekannte Option "-std=c11" wird ignoriert.
+In Zeile:1 Zeichen:1
++ cargo check -p hypura 2>&1 | Out-File -Encoding utf8 check_err.txt; G ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: hypura...wird ignoriert.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Checking hypura v0.2.0 (C:\projects\ls\hypura_vk)
+error[E0433]: cannot find `unix` in `os`
+ --> src\compute\nvme_backend.rs:3:14
+  |
+3 | use std::os::unix::io::AsRawFd;
+  |              ^^^^ could not find `unix` in `os`
+  |
+note: found an item that was configured out
+ --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std\src\os\mod.rs:49:4
+  |
+  = note: the item is gated behind the `unix` feature
+
+error[E0433]: cannot find `unix` in `os`
+ --> src\io\async_reader.rs:1:14
+  |
+1 | use std::os::unix::io::AsRawFd;
+  |              ^^^^ could not find `unix` in `os`
+  |
+note: found an item that was configured out
+ --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std\src\os\mod.rs:49:4
+  |
+  = note: the item is gated behind the `unix` feature
+
+error[E0433]: cannot find `unix` in `os`
+ --> src\profiler\storage.rs:2:14
+  |
+2 | use std::os::unix::io::AsRawFd;
+  |              ^^^^ could not find `unix` in `os`
+  |
+note: found an item that was configured out
+ --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std\src\os\mod.rs:49:4
+  |
+  = note: the item is gated behind the `unix` feature
+
+error[E0425]: cannot find function `sysctlbyname` in crate `libc`
+    --> src\compute\inference.rs:2180:15
+     |
+2180 |         libc::sysctlbyname(
+     |               ^^^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `fcntl` in crate `libc`
+   --> src\compute\nvme_backend.rs:104:23
+    |
+104 |                 libc::fcntl(fd, libc::F_NOCACHE, 1);
+    |                       ^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `F_NOCACHE` in crate `libc`
+   --> src\compute\nvme_backend.rs:104:39
+    |
+104 |                 libc::fcntl(fd, libc::F_NOCACHE, 1);
+    |                                       ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `pread` in crate `libc`
+   --> src\compute\nvme_backend.rs:222:19
+    |
+222 |             libc::pread(
+    |                   ^^^^^ not found in `libc`
+    |
+note: similarly named function `fread` defined here
+   --> C:\Users\laszl\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\libc-0.2.183\src\windows\mod.rs:320:5
+    |
+320 |     pub fn fread(ptr: *mut c_void, size: size_t, nobj: size_t, stream: *mut FILE) -> size_t;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: a function with a similar name exists
+    |
+222 -             libc::pread(
+222 +             libc::fread(
+    |
+
+error[E0425]: cannot find function `madvise` in crate `libc`
+   --> src\compute\nvme_backend.rs:615:23
+    |
+615 |                 libc::madvise(ptr as *mut c_void, size, libc::MADV_FREE);
+    |                       ^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `MADV_FREE` in crate `libc`
+   --> src\compute\nvme_backend.rs:615:63
+    |
+615 |                 libc::madvise(ptr as *mut c_void, size, libc::MADV_FREE);
+    |                                                               ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `madvise` in crate `libc`
+    --> src\compute\nvme_backend.rs:1010:51
+     |
+1010 | ...                   libc::madvise(
+     |                             ^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `MADV_FREE` in crate `libc`
+    --> src\compute\nvme_backend.rs:1013:55
+     |
+1013 | ...                   libc::MADV_FREE,
+     |                             ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `mmap` in crate `libc`
+    --> src\compute\nvme_backend.rs:1260:19
+     |
+1260 |             libc::mmap(
+     |                   ^^^^ not found in `libc`
+
+error[E0425]: cannot find value `PROT_READ` in crate `libc`
+    --> src\compute\nvme_backend.rs:1263:23
+     |
+1263 |                 libc::PROT_READ | libc::PROT_WRITE,
+     |                       ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `PROT_WRITE` in crate `libc`
+    --> src\compute\nvme_backend.rs:1263:41
+     |
+1263 |                 libc::PROT_READ | libc::PROT_WRITE,
+     |                                         ^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `MAP_ANON` in crate `libc`
+    --> src\compute\nvme_backend.rs:1264:23
+     |
+1264 |                 libc::MAP_ANON | libc::MAP_PRIVATE,
+     |                       ^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `MAP_PRIVATE` in crate `libc`
+    --> src\compute\nvme_backend.rs:1264:40
+     |
+1264 |                 libc::MAP_ANON | libc::MAP_PRIVATE,
+     |                                        ^^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `MAP_FAILED` in crate `libc`
+    --> src\compute\nvme_backend.rs:1269:26
+     |
+1269 |         if base == libc::MAP_FAILED {
+     |                          ^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `munmap` in crate `libc`
+    --> src\compute\nvme_backend.rs:1648:23
+     |
+1648 |                 libc::munmap(
+     |                       ^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `madvise` in crate `libc`
+    --> src\compute\nvme_backend.rs:1722:27
+     |
+1722 |                     libc::madvise(
+     |                           ^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `MADV_FREE` in crate `libc`
+    --> src\compute\nvme_backend.rs:1725:31
+     |
+1725 |                         libc::MADV_FREE,
+     |                               ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `mmap` in crate `libc`
+    --> src\compute\nvme_backend.rs:1824:19
+     |
+1824 |             libc::mmap(
+     |                   ^^^^ not found in `libc`
+
+error[E0425]: cannot find value `PROT_READ` in crate `libc`
+    --> src\compute\nvme_backend.rs:1827:23
+     |
+1827 |                 libc::PROT_READ | libc::PROT_WRITE,
+     |                       ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `PROT_WRITE` in crate `libc`
+    --> src\compute\nvme_backend.rs:1827:41
+     |
+1827 |                 libc::PROT_READ | libc::PROT_WRITE,
+     |                                         ^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `MAP_ANON` in crate `libc`
+    --> src\compute\nvme_backend.rs:1828:23
+     |
+1828 |                 libc::MAP_ANON | libc::MAP_PRIVATE,
+     |                       ^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `MAP_PRIVATE` in crate `libc`
+    --> src\compute\nvme_backend.rs:1828:40
+     |
+1828 |                 libc::MAP_ANON | libc::MAP_PRIVATE,
+     |                                        ^^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `MAP_FAILED` in crate `libc`
+    --> src\compute\nvme_backend.rs:1833:25
+     |
+1833 |         if ptr == libc::MAP_FAILED {
+     |                         ^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `munmap` in crate `libc`
+    --> src\compute\nvme_backend.rs:1861:28
+     |
+1861 |             unsafe { libc::munmap(*scratch as *mut libc::c_void, size) };
+     |                            ^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `posix_memalign` in crate `libc`
+  --> src\io\aligned_buffer.rs:23:34
+   |
+23 |         let ret = unsafe { libc::posix_memalign(&mut ptr, alignment, len) };
+   |                                  ^^^^^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `fcntl` in crate `libc`
+  --> src\io\async_reader.rs:67:23
+   |
+67 |                 libc::fcntl(fd, libc::F_NOCACHE, 1);
+   |                       ^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `F_NOCACHE` in crate `libc`
+  --> src\io\async_reader.rs:67:39
+   |
+67 |                 libc::fcntl(fd, libc::F_NOCACHE, 1);
+   |                                       ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `pread` in crate `libc`
+   --> src\io\async_reader.rs:85:31
+    |
+ 85 |                         libc::pread(
+    |                               ^^^^^ not found in `libc`
+    |
+note: similarly named function `fread` defined here
+   --> C:\Users\laszl\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\libc-0.2.183\src\windows\mod.rs:320:5
+    |
+320 |     pub fn fread(ptr: *mut c_void, size: size_t, nobj: size_t, stream: *mut FILE) -> size_t;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: a function with a similar name exists
+    |
+ 85 -                         libc::pread(
+ 85 +                         libc::fread(
+    |
+
+error[E0425]: cannot find function `sysctlbyname` in crate `libc`
+  --> src\profiler\cpu.rs:70:15
+   |
+70 |         libc::sysctlbyname(c_name.as_ptr(), std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0)
+   |               ^^^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `sysctlbyname` in crate `libc`
+  --> src\profiler\cpu.rs:76:15
+   |
+76 |         libc::sysctlbyname(
+   |               ^^^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `sysctlbyname` in crate `libc`
+  --> src\profiler\cpu.rs:97:15
+   |
+97 |         libc::sysctlbyname(
+   |               ^^^^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `fcntl` in crate `libc`
+   --> src\profiler\storage.rs:113:38
+    |
+113 |             let ret = unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+    |                                      ^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `F_NOCACHE` in crate `libc`
+   --> src\profiler\storage.rs:113:54
+    |
+113 |             let ret = unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+    |                                                      ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `pread` in crate `libc`
+   --> src\profiler\storage.rs:123:27
+    |
+123 |                     libc::pread(
+    |                           ^^^^^ not found in `libc`
+    |
+note: similarly named function `fread` defined here
+   --> C:\Users\laszl\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\libc-0.2.183\src\windows\mod.rs:320:5
+    |
+320 |     pub fn fread(ptr: *mut c_void, size: size_t, nobj: size_t, stream: *mut FILE) -> size_t;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: a function with a similar name exists
+    |
+123 -                     libc::pread(
+123 +                     libc::fread(
+    |
+
+error[E0425]: cannot find function `fcntl` in crate `libc`
+   --> src\profiler\storage.rs:164:30
+    |
+164 |     let ret = unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+    |                              ^^^^^ not found in `libc`
+
+error[E0425]: cannot find value `F_NOCACHE` in crate `libc`
+   --> src\profiler\storage.rs:164:46
+    |
+164 |     let ret = unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+    |                                              ^^^^^^^^^ not found in `libc`
+
+error[E0425]: cannot find function `pread` in crate `libc`
+   --> src\profiler\storage.rs:180:19
+    |
+180 |             libc::pread(
+    |                   ^^^^^ not found in `libc`
+    |
+note: similarly named function `fread` defined here
+   --> C:\Users\laszl\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\libc-0.2.183\src\windows\mod.rs:320:5
+    |
+320 |     pub fn fread(ptr: *mut c_void, size: size_t, nobj: size_t, stream: *mut FILE) -> size_t;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: a function with a similar name exists
+    |
+180 -             libc::pread(
+180 +             libc::fread(
+    |
+
+error[E0425]: cannot find function `posix_memalign` in crate `libc`
+   --> src\profiler\storage.rs:211:34
+    |
+211 |         let ret = unsafe { libc::posix_memalign(&mut ptr, alignment, size) };
+    |                                  ^^^^^^^^^^^^^^ not found in `libc`
+
+error[E0599]: no method named `as_raw_fd` found for struct `std::fs::File` in the current scope
+   --> src\compute\nvme_backend.rs:102:27
+    |
+102 |             let fd = file.as_raw_fd();
+    |                           ^^^^^^^^^
+    |
+help: there is a method `as_raw_handle` with a similar name
+    |
+102 -             let fd = file.as_raw_fd();
+102 +             let fd = file.as_raw_handle();
+    |
+
+error[E0599]: no method named `as_raw_fd` found for struct `std::fs::File` in the current scope
+  --> src\io\async_reader.rs:63:27
+   |
+63 |             let fd = file.as_raw_fd();
+   |                           ^^^^^^^^^
+   |
+help: there is a method `as_raw_handle` with a similar name
+   |
+63 -             let fd = file.as_raw_fd();
+63 +             let fd = file.as_raw_handle();
+   |
+
+error[E0599]: no method named `as_raw_fd` found for struct `std::fs::File` in the current scope
+   --> src\profiler\storage.rs:110:27
+    |
+110 |             let fd = file.as_raw_fd();
+    |                           ^^^^^^^^^
+    |
+help: there is a method `as_raw_handle` with a similar name
+    |
+110 -             let fd = file.as_raw_fd();
+110 +             let fd = file.as_raw_handle();
+    |
+
+error[E0599]: no method named `as_raw_fd` found for struct `std::fs::File` in the current scope
+   --> src\profiler\storage.rs:162:19
+    |
+162 |     let fd = file.as_raw_fd();
+    |                   ^^^^^^^^^
+    |
+help: there is a method `as_raw_handle` with a similar name
+    |
+162 -     let fd = file.as_raw_fd();
+162 +     let fd = file.as_raw_handle();
+    |
+
+Some errors have detailed explanations: E0425, E0433, E0599.
+For more information about an error, try `rustc --explain E0425`.
+error: could not compile `hypura` (lib) due to 45 previous errors

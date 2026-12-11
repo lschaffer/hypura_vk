@@ -33,6 +33,9 @@ nohup.out
 .tests/
 test_*.rs
 
+# Session files (tealkit)
+.tealkit/
+
 # Docs screenshots and scratch logs
 docs/*.png
 docs/*.txt

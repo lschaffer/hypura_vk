@@ -1,0 +1,73 @@
+﻿src\cli\iobench.rs:2: use std::os::unix::io::AsRawFd;
+src\cli\iobench.rs:109: libc::posix_memalign(&mut ptr, PAGE_SIZE, size);
+src\cli\iobench.rs:119: libc::pread(
+src\cli\iobench.rs:123: (file_offset + read as u64) as libc::off_t,
+src\cli\iobench.rs:164: unsafe { libc::free(buf as *mut c_void) };
+src\cli\iobench.rs:176: unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+src\cli\iobench.rs:190: unsafe { libc::free(buf as *mut c_void) };
+src\cli\iobench.rs:203: unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+src\cli\iobench.rs:216: libc::madvise(buf as *mut c_void, test_bytes, libc::MADV_FREE);
+src\cli\iobench.rs:227: unsafe { libc::free(pressure as *mut c_void) };
+src\cli\iobench.rs:238: unsafe { libc::free(buf as *mut c_void) };
+src\cli\iobench.rs:259: unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+src\cli\iobench.rs:271: unsafe { libc::close(fd) };
+src\cli\iobench.rs:283: unsafe { libc::free(buf as *mut c_void) };
+src\cli\iobench.rs:300: unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+src\cli\iobench.rs:306: libc::madvise(buf as *mut c_void, test_bytes, libc::MADV_FREE);
+src\cli\iobench.rs:316: unsafe { libc::free(pressure as *mut c_void) };
+src\cli\iobench.rs:328: unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+src\cli\iobench.rs:340: unsafe { libc::close(fd) };
+src\cli\iobench.rs:352: unsafe { libc::free(buf as *mut c_void) };
+src\cli\iobench.rs:364: unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+src\cli\iobench.rs:389: unsafe { libc::free(buf as *mut c_void) };
+src\compute\inference.rs:2180: libc::sysctlbyname(
+src\compute\inference.rs:2182: &mut size as *mut u64 as *mut libc::c_void,
+src\compute\nvme_backend.rs:3: use std::os::unix::io::AsRawFd;
+src\compute\nvme_backend.rs:104: libc::fcntl(fd, libc::F_NOCACHE, 1);
+src\compute\nvme_backend.rs:161: libc::close(*fd);
+src\compute\nvme_backend.rs:222: libc::pread(
+src\compute\nvme_backend.rs:226: (file_offset + read as u64) as libc::off_t,
+src\compute\nvme_backend.rs:615: libc::madvise(ptr as *mut c_void, size, libc::MADV_FREE);
+src\compute\nvme_backend.rs:1010: libc::madvise(
+src\compute\nvme_backend.rs:1013: libc::MADV_FREE,
+src\compute\nvme_backend.rs:1260: libc::mmap(
+src\compute\nvme_backend.rs:1263: libc::PROT_READ | libc::PROT_WRITE,
+src\compute\nvme_backend.rs:1264: libc::MAP_ANON | libc::MAP_PRIVATE,
+src\compute\nvme_backend.rs:1269: if base == libc::MAP_FAILED {
+src\compute\nvme_backend.rs:1648: libc::munmap(
+src\compute\nvme_backend.rs:1649: self.resident_ffn_base as *mut libc::c_void,
+src\compute\nvme_backend.rs:1722: libc::madvise(
+src\compute\nvme_backend.rs:1725: libc::MADV_FREE,
+src\compute\nvme_backend.rs:1824: libc::mmap(
+src\compute\nvme_backend.rs:1827: libc::PROT_READ | libc::PROT_WRITE,
+src\compute\nvme_backend.rs:1828: libc::MAP_ANON | libc::MAP_PRIVATE,
+src\compute\nvme_backend.rs:1833: if ptr == libc::MAP_FAILED {
+src\compute\nvme_backend.rs:1861: unsafe { libc::munmap(*scratch as *mut libc::c_void, size) };
+src\io\aligned_buffer.rs:4: /// Allocated via `posix_memalign`, freed via `libc::free`.
+src\io\aligned_buffer.rs:22: let mut ptr: *mut libc::c_void = std::ptr::null_mut();
+src\io\aligned_buffer.rs:23: let ret = unsafe { libc::posix_memalign(&mut ptr, alignment, len) };
+src\io\aligned_buffer.rs:66: unsafe { libc::free(self.ptr as *mut libc::c_void) }
+src\io\async_reader.rs:1: use std::os::unix::io::AsRawFd;
+src\io\async_reader.rs:67: libc::fcntl(fd, libc::F_NOCACHE, 1);
+src\io\async_reader.rs:85: libc::pread(
+src\io\async_reader.rs:87: buf[total_read..].as_mut_ptr() as *mut libc::c_void,
+src\io\async_reader.rs:89: (req.offset + total_read as u64) as libc::off_t,
+src\profiler\cpu.rs:66: let mut size: libc::size_t = 0;
+src\profiler\cpu.rs:70: libc::sysctlbyname(c_name.as_ptr(), std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0)
+src\profiler\cpu.rs:76: libc::sysctlbyname(
+src\profiler\cpu.rs:78: buf.as_mut_ptr() as *mut libc::c_void,
+src\profiler\cpu.rs:94: let mut size = std::mem::size_of::<u32>() as libc::size_t;
+src\profiler\cpu.rs:97: libc::sysctlbyname(
+src\profiler\cpu.rs:99: &mut value as *mut u32 as *mut libc::c_void,
+src\profiler\storage.rs:2: use std::os::unix::io::AsRawFd;
+src\profiler\storage.rs:113: let ret = unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+src\profiler\storage.rs:123: libc::pread(
+src\profiler\storage.rs:125: buf.as_mut_ptr() as *mut libc::c_void,
+src\profiler\storage.rs:127: total_read as libc::off_t,
+src\profiler\storage.rs:164: let ret = unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
+src\profiler\storage.rs:180: libc::pread(
+src\profiler\storage.rs:182: buf.as_mut_ptr() as *mut libc::c_void,
+src\profiler\storage.rs:184: offset as libc::off_t,
+src\profiler\storage.rs:210: let mut ptr: *mut libc::c_void = std::ptr::null_mut();
+src\profiler\storage.rs:211: let ret = unsafe { libc::posix_memalign(&mut ptr, alignment, size) };
+src\profiler\storage.rs:228: libc::free(self.ptr as *mut libc::c_void);

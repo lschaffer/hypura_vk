@@ -2,7 +2,55 @@
 #include "ggml-backend-impl.h"
 #include <stdlib.h>
 #include <string.h>
+
+/*
+ * Anonymous memory mapping, platform-abstracted.
+ *
+ * On POSIX (macOS/Linux): mmap(MAP_ANONYMOUS|MAP_PRIVATE). Pages are lazily
+ * committed on first access, which keeps large virtual reservations from
+ * counting against GPU working-set limits (see alloc_buffer below).
+ *
+ * On Windows: VirtualAlloc(MEM_RESERVE|MEM_COMMIT) has equivalent demand-zero
+ * semantics — address space is reserved and pages are backed by physical
+ * memory only on first touch.
+ */
+#ifdef _WIN32
+#include <windows.h>
+
+#define HYPURA_MAP_FAILED NULL
+
+static void *hypura_anon_map(size_t size) {
+    return VirtualAlloc(NULL, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+}
+
+static void hypura_anon_unmap(void *ptr, size_t size) {
+    (void)size;
+    if (ptr) {
+        VirtualFree(ptr, 0, MEM_RELEASE);
+    }
+}
+
+#else /* POSIX */
 #include <sys/mman.h>
+
+#ifndef MAP_ANONYMOUS
+#define MAP_ANONYMOUS MAP_ANON
+#endif
+
+#define HYPURA_MAP_FAILED MAP_FAILED
+
+static void *hypura_anon_map(size_t size) {
+    return mmap(NULL, size, PROT_READ | PROT_WRITE,
+                MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+}
+
+static void hypura_anon_unmap(void *ptr, size_t size) {
+    if (ptr) {
+        munmap(ptr, size);
+    }
+}
+
+#endif
 
 /* ---------- Context structs ---------- */
 
@@ -28,10 +76,10 @@ static void hypura_buf_free(ggml_backend_buffer_t buffer) {
     hypura_buffer_context *ctx = (hypura_buffer_context *)buffer->context;
     if (ctx) {
         if (ctx->base && ctx->size > 0) {
-            munmap(ctx->base, ctx->size);
+            hypura_anon_unmap(ctx->base, ctx->size);
         }
         if (ctx->pool_base && ctx->pool_size > 0) {
-            munmap(ctx->pool_base, ctx->pool_size);
+            hypura_anon_unmap(ctx->pool_base, ctx->pool_size);
         }
         free(ctx);
     }
@@ -104,22 +152,22 @@ static const char *hypura_buft_get_name(ggml_backend_buffer_type_t buft) {
 
 static ggml_backend_buffer_t hypura_buft_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
     /* Page-align the allocation for direct I/O compatibility.
-     * Use mmap instead of posix_memalign: on macOS unified memory, mmap pages
-     * are lazily committed on first access. This avoids Metal OOM from a large
-     * virtual reservation — uncommitted mmap pages don't count against Metal's
-     * working set the same way heap allocations do. Pages loaded via pread get
-     * committed; released pages (MADV_FREE) return to uncommitted state. */
+     * Use demand-zero anonymous mapping instead of the heap: on macOS unified
+     * memory, mmap pages are lazily committed on first access. This avoids GPU
+     * OOM from a large virtual reservation — untouched pages don't count
+     * against the GPU working set the same way heap allocations do. Pages
+     * loaded via pread get committed; released pages return to uncommitted
+     * state. On Windows VirtualAlloc gives the same demand-zero behavior. */
     size_t aligned_size = (size + 4095) & ~(size_t)4095;
 
-    void *base = mmap(NULL, aligned_size, PROT_READ | PROT_WRITE,
-                       MAP_ANON | MAP_PRIVATE, -1, 0);
-    if (base == MAP_FAILED) {
+    void *base = hypura_anon_map(aligned_size);
+    if (base == HYPURA_MAP_FAILED) {
         return NULL;
     }
 
     hypura_buffer_context *buf_ctx = (hypura_buffer_context *)calloc(1, sizeof(hypura_buffer_context));
     if (!buf_ctx) {
-        free(base);
+        hypura_anon_unmap(base, aligned_size);
         return NULL;
     }
     buf_ctx->base     = base;
@@ -215,9 +263,8 @@ int hypura_buffer_init_pool(ggml_backend_buffer_t buffer, size_t pool_size) {
     if (!ctx) return -1;
 
     size_t aligned = (pool_size + 4095) & ~(size_t)4095;
-    void *pool = mmap(NULL, aligned, PROT_READ | PROT_WRITE,
-                      MAP_ANON | MAP_PRIVATE, -1, 0);
-    if (pool == MAP_FAILED) return -1;
+    void *pool = hypura_anon_map(aligned);
+    if (pool == HYPURA_MAP_FAILED) return -1;
 
     ctx->pool_base = pool;
     ctx->pool_size = aligned;
@@ -230,7 +277,7 @@ void hypura_buffer_release_loading_buffer(ggml_backend_buffer_t buffer) {
     if (!ctx) return;
 
     if (ctx->base && ctx->size > 0) {
-        munmap(ctx->base, ctx->size);
+        hypura_anon_unmap(ctx->base, ctx->size);
         ctx->base = NULL;
         ctx->size = 0;
     }

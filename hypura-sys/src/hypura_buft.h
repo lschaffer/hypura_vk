@@ -28,8 +28,9 @@ void *hypura_buffer_get_base_ptr(ggml_backend_buffer_t buffer);
 
 /* --- Pool buffer API for expert-streaming mode --- */
 
-/* Initialize a pool buffer for expert-streaming. Allocates a separate mmap region
- * of pool_size bytes. Does NOT free the original loading buffer. Returns 0 on success. */
+/* Initialize a pool buffer for expert-streaming. Allocates a separate anonymous
+ * mapping region of pool_size bytes. Does NOT free the original loading buffer.
+ * Returns 0 on success. */
 int hypura_buffer_init_pool(ggml_backend_buffer_t buffer, size_t pool_size);
 
 /* Free the original loading buffer (call after rewriting tensor->data to pool slots).

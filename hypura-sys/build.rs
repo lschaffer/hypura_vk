@@ -1,59 +1,214 @@
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
-fn main() {
-    let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
-    let llama_dir = PathBuf::from(&manifest_dir).join("../vendor/llama.cpp");
-    let llama_dir = llama_dir.canonicalize().expect(
+/// Canonicalize a path without the Windows extended-length (`\\?\`) prefix.
+///
+/// CMake's ExternalProject (used by ggml-vulkan for vulkan-shaders-gen) and
+/// several CMake directory checks misbehave with `\\?\`-prefixed paths, so we
+/// hand CMake plain absolute paths instead.
+fn canonicalize_plain(p: &Path) -> PathBuf {
+    let c = p.canonicalize().expect(
         "vendor/llama.cpp not found — run: git submodule update --init --recursive",
     );
+    let s = c.to_str().expect("non-UTF-8 path");
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{}", rest));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    c
+}
 
-    // Build llama.cpp via cmake
-    let mut cmake_cfg = cmake::Config::new(&llama_dir);
-    cmake_cfg
-        .define("BUILD_SHARED_LIBS", "OFF")
-        .define("LLAMA_BUILD_TESTS", "OFF")
-        .define("LLAMA_BUILD_EXAMPLES", "OFF")
-        .define("LLAMA_BUILD_SERVER", "OFF")
-        .define("LLAMA_BUILD_TOOLS", "OFF")
-        .define("LLAMA_BUILD_COMMON", "OFF")
-        .define("LLAMA_BUILD_APP", "OFF")
-        .define("LLAMA_OPENSSL", "OFF")
-        .define("GGML_METAL", "ON")
-        .define("GGML_METAL_EMBED_LIBRARY", "ON")
-        .define("GGML_CPU", "ON")
-        .define("GGML_NATIVE", "OFF")
-        .define("GGML_BLAS", "OFF")
-        .define("GGML_OPENMP", "OFF")
-        .define("GGML_CPU_REPACK", "OFF");
+fn run_or_fail(cmd: &mut Command) {
+    let status = cmd
+        .status()
+        .unwrap_or_else(|e| panic!("failed to spawn {:?}: {}", cmd, e));
+    if !status.success() {
+        panic!("command failed with {}: {:?}", status, cmd);
+    }
+}
 
-    #[cfg(target_arch = "aarch64")]
-    {
-        // Enable hardware ARMv8.6 NEON dotprod (`vdotq_s32`), fp16 vector arithmetic,
-        // and int8 matrix multiply (`vmmlaq_s32`) for quantized CPU layers without enabling SME.
-        cmake_cfg.define("GGML_CPU_ARM_ARCH", "armv8.6-a+dotprod+fp16+i8mm");
+/// Check whether an executable is available on PATH.
+fn on_path(exe: &str) -> bool {
+    let path = match env::var_os("PATH") {
+        Some(p) => p,
+        None => return false,
+    };
+    let exts: Vec<String> = if cfg!(target_os = "windows") {
+        env::var("PATHEXT")
+            .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
+            .split(';')
+            .map(|e| e.to_ascii_lowercase())
+            .collect()
+    } else {
+        vec![String::new()]
+    };
+    for dir in env::split_paths(&path) {
+        for ext in &exts {
+            if dir.join(format!("{}{}", exe, ext)).is_file() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Recursively collect directories containing llama.cpp/ggml static libraries.
+fn collect_lib_dirs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > 6 {
+        return;
+    }
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_lib_dirs(&path, depth + 1, out);
+        } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            let lower = name.to_ascii_lowercase();
+            let stem = lower
+                .strip_suffix(".lib")
+                .map(|s| s.to_string())
+                .or_else(|| {
+                    lower
+                        .strip_suffix(".a")
+                        .map(|s| s.trim_start_matches("lib").to_string())
+                });
+            if let Some(stem) = stem {
+                if matches!(
+                    stem.as_str(),
+                    "llama" | "ggml" | "ggml-base" | "ggml-cpu" | "ggml-vulkan"
+                ) {
+                    if let Some(parent) = path.parent() {
+                        if !out.contains(&parent.to_path_buf()) {
+                            out.push(parent.to_path_buf());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=VULKAN_SDK");
+
+    let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
+    let llama_dir = canonicalize_plain(&Path::new(&manifest_dir).join("../vendor/llama.cpp"));
+
+    // Build llama.cpp via cmake. We invoke cmake directly (rather than through
+    // the cmake-rs wrapper) so that plain absolute paths and an explicit
+    // generator reach the configure step — required for ggml-vulkan's
+    // ExternalProject-based shader compiler on MSVC.
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let build_dir = out_dir.join("llama-build");
+
+    let mut configure = Command::new("cmake");
+    configure
+        .arg("-S").arg(&llama_dir)
+        .arg("-B").arg(&build_dir)
+        .arg("-DCMAKE_BUILD_TYPE=Release")
+        .arg("-DBUILD_SHARED_LIBS=OFF")
+        .arg("-DLLAMA_BUILD_TESTS=OFF")
+        .arg("-DLLAMA_BUILD_EXAMPLES=OFF")
+        .arg("-DLLAMA_BUILD_SERVER=OFF")
+        .arg("-DLLAMA_BUILD_TOOLS=OFF")
+        .arg("-DLLAMA_BUILD_COMMON=OFF")
+        .arg("-DLLAMA_BUILD_APP=OFF")
+        .arg("-DLLAMA_OPENSSL=OFF")
+        .arg("-DLLAMA_CURL=OFF")
+        .arg("-DGGML_METAL=OFF")
+        .arg("-DGGML_METAL_EMBED_LIBRARY=OFF")
+        .arg("-DGGML_VULKAN=ON")
+        .arg("-DGGML_CPU=ON")
+        .arg("-DGGML_NATIVE=OFF")
+        .arg("-DGGML_BLAS=OFF")
+        .arg("-DGGML_OPENMP=OFF")
+        .arg("-DGGML_CPU_REPACK=OFF");
+
+    // Ninja is the proven-good generator for the MSVC + Vulkan toolchain
+    // (single-config, no Visual Studio generator path quirks). On Unix we use
+    // Ninja when available and otherwise fall back to the platform default.
+    if cfg!(target_os = "windows") || on_path("ninja") {
+        configure.arg("-G").arg("Ninja");
     }
 
-    let dst = cmake_cfg.build();
+    // Match the MSVC CRT flavor to the one Rust will use at link time so the
+    // static llama.cpp libraries don't conflict with the Rust runtime.
+    if cfg!(target_env = "msvc") {
+        let crt_static = env::var("CARGO_CFG_TARGET_FEATURE")
+            .map(|f| f.split(',').any(|f| f == "crt-static"))
+            .unwrap_or(false);
+        configure.arg("-DCMAKE_POLICY_DEFAULT_CMP0091=NEW");
+        configure.arg(format!(
+            "-DCMAKE_MSVC_RUNTIME_LIBRARY={}",
+            if crt_static { "MultiThreaded" } else { "MultiThreadedDLL" }
+        ));
+    }
 
-    let lib_dir = dst.join("lib");
+    if cfg!(target_arch = "aarch64") {
+        // Enable hardware ARMv8.6 NEON dotprod (`vdotq_s32`), fp16 vector arithmetic,
+        // and int8 matrix multiply (`vmmlaq_s32`) for quantized CPU layers without enabling SME.
+        configure.arg("-DGGML_CPU_ARM_ARCH=armv8.6-a+dotprod+fp16+i8mm");
+    }
+
+    run_or_fail(&mut configure);
+
+    let mut build = Command::new("cmake");
+    build.arg("--build").arg(&build_dir).arg("--parallel");
+    run_or_fail(&mut build);
+
+    let mut lib_dirs: Vec<PathBuf> = Vec::new();
+    collect_lib_dirs(&build_dir, 0, &mut lib_dirs);
+    if lib_dirs.is_empty() {
+        panic!(
+            "no llama/ggml static libraries found under {} — did the cmake build succeed?",
+            build_dir.display()
+        );
+    }
+    for dir in &lib_dirs {
+        println!("cargo:rustc-link-search=native={}", dir.display());
+    }
 
     // Link the static libraries produced by cmake
-    println!("cargo:rustc-link-search=native={}", lib_dir.display());
     println!("cargo:rustc-link-lib=static=llama");
     println!("cargo:rustc-link-lib=static=ggml");
     println!("cargo:rustc-link-lib=static=ggml-base");
     println!("cargo:rustc-link-lib=static=ggml-cpu");
-    println!("cargo:rustc-link-lib=static=ggml-metal");
 
-    // Link macOS frameworks
-    println!("cargo:rustc-link-lib=framework=Metal");
-    println!("cargo:rustc-link-lib=framework=Foundation");
-    println!("cargo:rustc-link-lib=framework=MetalKit");
-    println!("cargo:rustc-link-lib=framework=Accelerate");
+    // GPU backend library produced by the Vulkan backend build
+    println!("cargo:rustc-link-lib=static=ggml-vulkan");
+
+    #[cfg(target_os = "macos")]
+    {
+        // Vulkan loader (libvulkan.dylib from the macOS Vulkan SDK) + MoltenVK
+        println!("cargo:rustc-link-lib=dylib=vulkan");
+        println!("cargo:rustc-link-lib=dylib=MoltenVK");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // libvulkan.so.1 from distro packages or the Linux Vulkan SDK
+        println!("cargo:rustc-link-lib=dylib=vulkan");
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // vulkan-1.lib (import lib for vulkan-1.dll) from the Windows Vulkan SDK
+        println!("cargo:rustc-link-lib=dylib=vulkan-1");
+    }
 
     // C++ standard library
-    println!("cargo:rustc-link-lib=c++");
+    #[cfg(target_os = "windows")]
+    {
+        // MSVC links the C++ runtime automatically via the default toolchain
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        println!("cargo:rustc-link-lib=c++");
+    }
 
     // Compile our custom buffer type C shim
     let src_dir = PathBuf::from(&manifest_dir).join("src");
@@ -97,6 +252,12 @@ fn main() {
         .allowlist_var("GGUF_.*")
         .derive_debug(true)
         .derive_default(true)
+        // The sampler chain API is used only through opaque pointers (Rust
+        // never dereferences llama_sampler), so mark it opaque: the type
+        // name stays usable for `*mut llama_sampler` while bindgen drops
+        // all layout assumptions (the struct is opaque in C++ but declared
+        // in C, which previously produced a bogus 1-byte layout assert).
+        .opaque_type("llama_sampler")
         .generate()
         .expect("Failed to generate bindings");
 
