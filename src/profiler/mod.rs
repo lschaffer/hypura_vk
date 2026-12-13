@@ -24,8 +24,8 @@ pub fn run_full_profile() -> anyhow::Result<HardwareProfile> {
     tracing::info!("Profiling storage...");
     let storage = storage::profile_storage()?;
 
-    let total_cores = cpu::sysctl_u32("hw.ncpu").unwrap_or(1);
-    let machine_model = cpu::sysctl_string("hw.model").unwrap_or_else(|_| "Unknown".into());
+    let total_cores = crate::platform::sysinfo::total_logical_cores();
+    let machine_model = crate::platform::sysinfo::machine_model();
 
     let system = SystemInfo {
         os: format!("{} {}", std::env::consts::OS, os_version()),
@@ -85,5 +85,5 @@ fn dirs_path() -> PathBuf {
 }
 
 fn os_version() -> String {
-    cpu::sysctl_string("kern.osproductversion").unwrap_or_else(|_| "unknown".into())
+    crate::platform::sysinfo::os_version()
 }

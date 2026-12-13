@@ -1,7 +1,10 @@
 use std::ops::{Deref, DerefMut};
 
-/// Page-aligned buffer for direct I/O (F_NOCACHE).
-/// Allocated via `posix_memalign`, freed via `libc::free`.
+use crate::platform::aligned_buffer::{aligned_alloc, aligned_free};
+
+/// Page-aligned buffer for direct I/O (F_NOCACHE / FILE_FLAG_NO_BUFFERING).
+/// Allocated via the platform layer (`posix_memalign` on Unix,
+/// `_aligned_malloc` on Windows), freed on drop.
 pub struct AlignedBuffer {
     ptr: *mut u8,
     len: usize,
@@ -19,15 +22,8 @@ impl AlignedBuffer {
                 len: 0,
             });
         }
-        let mut ptr: *mut libc::c_void = std::ptr::null_mut();
-        let ret = unsafe { libc::posix_memalign(&mut ptr, alignment, len) };
-        if ret != 0 {
-            return Err(std::io::Error::from_raw_os_error(ret));
-        }
-        Ok(Self {
-            ptr: ptr as *mut u8,
-            len,
-        })
+        let ptr = unsafe { aligned_alloc(len, alignment) }?;
+        Ok(Self { ptr, len })
     }
 
     pub fn len(&self) -> usize {
@@ -63,7 +59,7 @@ impl DerefMut for AlignedBuffer {
 impl Drop for AlignedBuffer {
     fn drop(&mut self) {
         if !self.ptr.is_null() {
-            unsafe { libc::free(self.ptr as *mut libc::c_void) }
+            unsafe { aligned_free(self.ptr) }
         }
     }
 }

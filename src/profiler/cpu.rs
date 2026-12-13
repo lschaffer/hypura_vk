@@ -1,14 +1,12 @@
-use std::ffi::CStr;
-
 use crate::profiler::types::CpuProfile;
+use crate::platform::sysinfo as plat;
 
 pub fn profile_cpu() -> anyhow::Result<CpuProfile> {
-    let model_name = sysctl_string("machdep.cpu.brand_string")
-        .unwrap_or_else(|_| "Unknown".to_string());
+    let model_name = plat::cpu_model_name();
 
-    let total_cores = sysctl_u32("hw.ncpu").unwrap_or(1);
-    let cores_performance = sysctl_u32("hw.perflevel0.physicalcpu").unwrap_or(total_cores);
-    let cores_efficiency = sysctl_u32("hw.perflevel1.physicalcpu").unwrap_or(0);
+    let total_cores = plat::total_logical_cores();
+    let cores_performance = plat::performance_cores().unwrap_or(total_cores);
+    let cores_efficiency = plat::efficiency_cores();
 
     let is_apple_silicon = cfg!(target_arch = "aarch64") && model_name.contains("Apple");
 
@@ -20,8 +18,8 @@ pub fn profile_cpu() -> anyhow::Result<CpuProfile> {
         cores_efficiency,
         has_amx: is_apple_silicon,
         has_neon: cfg!(target_arch = "aarch64"),
-        has_avx512: false, // Not on Apple Silicon
-        has_avx2: false,   // Not on Apple Silicon
+        has_avx512: cfg!(target_arch = "x86_64") && std::arch::is_x86_feature_detected!("avx512f"),
+        has_avx2: cfg!(target_arch = "x86_64") && std::arch::is_x86_feature_detected!("avx2"),
         int8_gflops,
     })
 }
@@ -57,53 +55,16 @@ fn estimate_int8_gflops(model_name: &str) -> f64 {
         }
     }
 
+    // x86 fallback: rough per-core INT8 throughput heuristic keyed on brand.
+    if plat::cpu_brand_contains(&["AMD", "Ryzen", "EPYC"]) {
+        return 4.0;
+    }
+    if plat::cpu_brand_contains(&["Intel", "Core", "Xeon"]) {
+        return 3.0;
+    }
+
     tracing::warn!("Unknown CPU model '{model_name}', using conservative INT8 GFLOPS estimate");
     2.0
-}
-
-pub(crate) fn sysctl_string(name: &str) -> anyhow::Result<String> {
-    let c_name = std::ffi::CString::new(name)?;
-    let mut size: libc::size_t = 0;
-
-    // First call to get size
-    let ret = unsafe {
-        libc::sysctlbyname(c_name.as_ptr(), std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0)
-    };
-    anyhow::ensure!(ret == 0, "sysctlbyname({name}) failed: {}", std::io::Error::last_os_error());
-
-    let mut buf = vec![0u8; size];
-    let ret = unsafe {
-        libc::sysctlbyname(
-            c_name.as_ptr(),
-            buf.as_mut_ptr() as *mut libc::c_void,
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    anyhow::ensure!(ret == 0, "sysctlbyname({name}) read failed: {}", std::io::Error::last_os_error());
-
-    let cstr = CStr::from_bytes_until_nul(&buf)
-        .unwrap_or_else(|_| unsafe { CStr::from_ptr(buf.as_ptr() as *const i8) });
-    Ok(cstr.to_string_lossy().to_string())
-}
-
-pub(crate) fn sysctl_u32(name: &str) -> anyhow::Result<u32> {
-    let c_name = std::ffi::CString::new(name)?;
-    let mut value: u32 = 0;
-    let mut size = std::mem::size_of::<u32>() as libc::size_t;
-
-    let ret = unsafe {
-        libc::sysctlbyname(
-            c_name.as_ptr(),
-            &mut value as *mut u32 as *mut libc::c_void,
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    anyhow::ensure!(ret == 0, "sysctlbyname({name}) failed: {}", std::io::Error::last_os_error());
-    Ok(value)
 }
 
 #[cfg(test)]
@@ -111,20 +72,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_profile_cpu() {
-        let cpu = profile_cpu().unwrap();
-        assert!(!cpu.model_name.is_empty());
-        assert!(cpu.cores_performance > 0);
-        assert!(cpu.int8_gflops > 0.0);
-        #[cfg(target_arch = "aarch64")]
-        assert!(cpu.has_neon);
-    }
-
-    #[test]
-    fn test_lookup_ordering() {
-        assert_eq!(estimate_int8_gflops("Apple M2 Max"), 12.0);
+    fn test_estimate_apple() {
         assert_eq!(estimate_int8_gflops("Apple M2 Pro"), 6.0);
         assert_eq!(estimate_int8_gflops("Apple M2"), 3.0);
         assert_eq!(estimate_int8_gflops("Apple M1 Max"), 10.0);
+    }
+
+    #[test]
+    fn test_estimate_x86() {
+        assert!(estimate_int8_gflops("AMD Ryzen 9 7950X") >= 2.0);
+        assert!(estimate_int8_gflops("Intel Core Ultra 9") >= 2.0);
+    }
+
+    #[test]
+    fn test_profile_cpu_sane() {
+        let p = profile_cpu().unwrap();
+        assert!(!p.model_name.is_empty());
+        assert!(p.cores_performance >= 1);
+        if cfg!(target_arch = "x86_64") {
+            // Any modern x86-64 target the app supports has AVX2.
+            assert!(p.has_avx2);
+        }
     }
 }

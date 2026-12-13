@@ -1,4 +1,3 @@
-use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -30,10 +29,15 @@ pub struct ReadResult {
     pub stats: ReadStats,
 }
 
-/// Double-buffered async disk reader with F_NOCACHE.
+/// Double-buffered async disk reader with uncached I/O.
 ///
 /// Spawns a background task that reads into alternating aligned buffers.
 /// Consumer receives completed reads via an mpsc channel.
+///
+/// Platform notes:
+/// - macOS: file opened with `F_NOCACHE`.
+/// - Linux: pages evicted after each read via `posix_fadvise(DONTNEED)`.
+/// - Windows: opened with `FILE_FLAG_NO_BUFFERING` (reads page-aligned).
 pub struct NvmePrefetcher {
     _file_path: PathBuf,
     request_tx: mpsc::UnboundedSender<ReadRequest>,
@@ -42,7 +46,7 @@ pub struct NvmePrefetcher {
 }
 
 impl NvmePrefetcher {
-    /// Open a file for prefetching with F_NOCACHE.
+    /// Open a file for prefetching with uncached I/O.
     /// `buffer_size` is the size of each double-buffer (e.g., 4 MiB).
     pub fn open(path: impl AsRef<Path>, buffer_size: usize) -> std::io::Result<Self> {
         let file_path = path.as_ref().to_path_buf();
@@ -52,20 +56,13 @@ impl NvmePrefetcher {
         let path_clone = file_path.clone();
 
         let handle = tokio::task::spawn_blocking(move || {
-            let file = match std::fs::File::open(&path_clone) {
+            let file = match crate::platform::open_uncached(&path_clone) {
                 Ok(f) => f,
                 Err(e) => {
                     tracing::error!("NvmePrefetcher: failed to open {}: {e}", path_clone.display());
                     return;
                 }
             };
-
-            let fd = file.as_raw_fd();
-
-            // Bypass filesystem cache
-            unsafe {
-                libc::fcntl(fd, libc::F_NOCACHE, 1);
-            }
 
             while let Some(req) = request_rx.blocking_recv() {
                 let mut buf = match AlignedBuffer::new(buffer_size.max(req.length), 4096) {
@@ -81,14 +78,12 @@ impl NvmePrefetcher {
                 let to_read = req.length;
 
                 while total_read < to_read {
-                    let n = unsafe {
-                        libc::pread(
-                            fd,
-                            buf[total_read..].as_mut_ptr() as *mut libc::c_void,
-                            to_read - total_read,
-                            (req.offset + total_read as u64) as libc::off_t,
-                        )
-                    };
+                    let n = crate::platform::read_at(
+                        &file,
+                        buf[total_read..].as_mut_ptr(),
+                        to_read - total_read,
+                        req.offset + total_read as u64,
+                    );
                     if n <= 0 {
                         break;
                     }

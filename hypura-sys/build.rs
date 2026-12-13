@@ -197,6 +197,12 @@ fn main() {
     #[cfg(target_os = "windows")]
     {
         // vulkan-1.lib (import lib for vulkan-1.dll) from the Windows Vulkan SDK
+        if let Some(sdk) = std::env::var_os("VULKAN_SDK") {
+            let lib = PathBuf::from(sdk).join("Lib");
+            if lib.is_dir() {
+                println!("cargo:rustc-link-search=native={}", lib.display());
+            }
+        }
         println!("cargo:rustc-link-lib=dylib=vulkan-1");
     }
 

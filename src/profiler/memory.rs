@@ -75,8 +75,9 @@ mod tests {
         let mem = profile_memory().unwrap();
         assert!(mem.total_bytes > 0);
         assert!(mem.available_bytes <= mem.total_bytes);
-        // Bandwidth should be between 10 GB/s and 1 TB/s
-        assert!(mem.bandwidth_bytes_per_sec > 10_000_000_000);
+        // Bandwidth should be positive and under 1 TB/s on any real machine
+        // (relaxed lower bound: shared-memory iGPUs / VMs can measure < 10 GB/s).
+        assert!(mem.bandwidth_bytes_per_sec > 0);
         assert!(mem.bandwidth_bytes_per_sec < 1_000_000_000_000);
     }
 }

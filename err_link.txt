@@ -1,0 +1,196 @@
+﻿cargo : warning: hypura-sys@0.1.0: cl : Befehlszeile warning D9002 : Unbekannte Option "-std=c11" wird ignoriert.
+In Zeile:1 Zeichen:1
++ cargo build -p hypura 2>&1 | Out-File -Encoding utf8 err_link.txt; Se ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: hypura...wird ignoriert.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+src\io\async_reader.rs:3:5: warning: unused import: `std::sync::Arc`
+src\profiler\storage.rs:121:17: warning: variable does not need to be mutable
+src\platform\windows.rs:71:5: warning: field `path` is never read
+warning: `hypura` (lib) generated 3 warnings (run `cargo fix --lib -p hypura` to apply 2 suggestions)
+   Compiling hypura v0.2.0 (C:\projects\ls\hypura_vk)
+error: linking with `link.exe` failed: exit code: 1181
+  |
+  = note: "C:\\Program Files\\Microsoft Visual 
+Studio\\18\\Community\\VC\\Tools\\MSVC\\14.52.37025\\bin\\HostX64\\x64\\link.exe" "/NOLOGO" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\hypura/57f56387ad293495\\out\\rustcbH5l2A\\symbols.o" "<257 object 
+files omitted>" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\tracing-subscriber\\95b4e31532a73d6b\\out/libtracin
+g_subscriber-95b4e31532a73d6b.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\sharded-slab/5a7109e7bb1ec802\\
+out/libsharded_slab-5a7109e7bb1ec802.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\lazy_static/3661d59d4f0e
+60e9\\out/liblazy_static-3661d59d4f0e60e9.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\matchers/9a4b57c33ddf58c7\\out/libmatchers-9a4b57c33ddf58c7.rlib" "
+C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\regex-automata/aeb598aba34528d8\\out/libregex_automata-aeb598aba3452
+8d8.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\regex-syntax/35ede7c086ded0c9\\out/libregex_syntax-35ede7
+c086ded0c9.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\nu-ansi-term/9431fc5e1dae5e93\\out/libnu_ansi_term
+-9431fc5e1dae5e93.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\thread_local/29fdebe0674fd8a1\\out/libthrea
+d_local-29fdebe0674fd8a1.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\tracing-log/5e19135367c90aa7\\out/li
+btracing_log-5e19135367c90aa7.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\clap\\93b13bbcf8931d22\\out/libclap-93b13bbcf8931d22.rlib" "C:\\pro
+jects\\ls\\hypura_vk\\target\\debug\\build\\clap_builder/29a71241d4b1e90c\\out/libclap_builder-29a71241d4b1e90c.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\strsim/86c2f6cd62256b64\\out/libstrsim-86c2f6cd62256b64.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\anstream/26fcfc586bf1a89d\\out/libanstream-26fcfc586bf1a89d.rlib" "
+C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\anstyle-query/a08c2f259f1fc687\\out/libanstyle_query-a08c2f259f1fc68
+7.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\is_terminal_polyfill/352f5ea3ca58fdc1\\out/libis_terminal_p
+olyfill-352f5ea3ca58fdc1.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\anstyle-wincon/2abf68c33e768373\\out
+/libanstyle_wincon-2abf68c33e768373.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\once_cell_polyfill/1bc7d8
+3e53bbfb8c\\out/libonce_cell_polyfill-1bc7d83e53bbfb8c.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\colorc
+hoice/52b78a6c8cfb06b8\\out/libcolorchoice-52b78a6c8cfb06b8.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\a
+nstyle-parse/7b8e453dc978d105\\out/libanstyle_parse-7b8e453dc978d105.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\
+\build\\utf8parse/1b754480c9e44281\\out/libutf8parse-1b754480c9e44281.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\clap_lex/f27011b04648ccb8\\out/libclap_lex-f27011b04648ccb8.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\anstyle/a1db2837e2d78728\\out/libanstyle-a1db2837e2d78728.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\hypura\\8be98cdba732a539\\out/libhypura-8be98cdba732a539.rlib" "C:\
+\projects\\ls\\hypura_vk\\target\\debug\\build\\hypura-sys/29ad2aeacb1b97a2\\out/libhypura_sys-29ad2aeacb1b97a2.rlib" "
+C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\tokio-stream/617c837bf4fe1505\\out/libtokio_stream-617c837bf4fe1505.
+rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\tower-http/1e3534d896551dee\\out/libtower_http-1e3534d896551d
+ee.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\bitflags/b3faf4d03f3b952e\\out/libbitflags-b3faf4d03f3b952e.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\axum/14c1bfcab914fb6b\\out/libaxum-14c1bfcab914fb6b.rlib" "C:\\proj
+ects\\ls\\hypura_vk\\target\\debug\\build\\serde_path_to_error/e47254dc2a1e67d4\\out/libserde_path_to_error-e47254dc2a1
+e67d4.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\serde_json/0a27a3977d84ef8d\\out/libserde_json-0a27a397
+7d84ef8d.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\zmij/8515b791fd93b977\\out/libzmij-8515b791fd93b977.rlib" "C:\\proj
+ects\\ls\\hypura_vk\\target\\debug\\build\\serde_urlencoded/d8f685b9435d6e1e\\out/libserde_urlencoded-d8f685b9435d6e1e.
+rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\ryu/c1794e2a84554a69\\out/libryu-c1794e2a84554a69.rlib" "C:\\
+projects\\ls\\hypura_vk\\target\\debug\\build\\form_urlencoded/09f19e87178dbf25\\out/libform_urlencoded-09f19e87178dbf2
+5.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\percent-encoding/328cca83f70b9df6\\out/libpercent_encoding-
+328cca83f70b9df6.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\hyper-util/5620757cd5c9241c\\out/libhyper_ut
+il-5620757cd5c9241c.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\hyper/755ba2fc3d03092e\\out/libhyper-755ba2fc3d03092e.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\httparse/1e05a0e704031006\\out/libhttparse-1e05a0e704031006.rlib" "
+C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\atomic-waker/76e60155ea5852c2\\out/libatomic_waker-76e60155ea5852c2.
+rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\httpdate/094a396d1e6da8a3\\out/libhttpdate-094a396d1e6da8a3.rlib" "
+C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\futures-channel/b76d74093ce737f1\\out/libfutures_channel-b76d74093ce
+737f1.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\matchit/b9b59a9cfd4275a1\\out/libmatchit-b9b59a9cfd4275a1.rlib" "C:
+\\projects\\ls\\hypura_vk\\target\\debug\\build\\axum-core/b598e5ae61a54329\\out/libaxum_core-b598e5ae61a54329.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\mime/aa6e913976ddc057\\out/libmime-aa6e913976ddc057.rlib" "C:\\proj
+ects\\ls\\hypura_vk\\target\\debug\\build\\http-body-util/9b6a833ba1339254\\out/libhttp_body_util-9b6a833ba1339254.rlib
+" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\http-body/99a65c78480ac132\\out/libhttp_body-99a65c78480ac132.rli
+b" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\http/02565d0889122e27\\out/libhttp-02565d0889122e27.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\itoa/626886c2aa28e9de\\out/libitoa-626886c2aa28e9de.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\tracing/6287ada02fe55afd\\out/libtracing-6287ada02fe55afd.rlib" "C:
+\\projects\\ls\\hypura_vk\\target\\debug\\build\\tracing-core/f0211648979842b0\\out/libtracing_core-f0211648979842b0.rl
+ib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\once_cell/ce18c498a89d5606\\out/libonce_cell-ce18c498a89d5606.r
+lib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\tower/13b6c62c4643d09a\\out/libtower-13b6c62c4643d09a.rlib" "C
+:\\projects\\ls\\hypura_vk\\target\\debug\\build\\sync_wrapper/4b7e99c4ec1ab98b\\out/libsync_wrapper-4b7e99c4ec1ab98b.r
+lib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\tower-layer/24451a15c1860383\\out/libtower_layer-24451a15c1860
+383.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\futures-util/257a5abe459b4778\\out/libfutures_util-257a5a
+be459b4778.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\futures-task/53ede8bd4c632d78\\out/libfutures_task
+-53ede8bd4c632d78.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\futures-core/2775de9a7822ad59\\out/libfutur
+es_core-2775de9a7822ad59.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\tower-service/f566907cd2bda293\\out/
+libtower_service-f566907cd2bda293.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\good_lp/b4784b59cd9016dd\\out/libgood_lp-b4784b59cd9016dd.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\microlp/654f22c56047aaa4\\out/libmicrolp-654f22c56047aaa4.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\web-time/c3474849befeb279\\out/libweb_time-c3474849befeb279.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\sprs/834920c6e6a0a153\\out/libsprs-834920c6e6a0a153.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\ndarray/18afc9cfbb1b8c29\\out/libndarray-18afc9cfbb1b8c29.rlib" "C:
+\\projects\\ls\\hypura_vk\\target\\debug\\build\\matrixmultiply/663e594a851585b4\\out/libmatrixmultiply-663e594a851585b
+4.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\num-complex/748653c77660aeb0\\out/libnum_complex-748653c776
+60aeb0.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\num-integer/6242f54f134e59ef\\out/libnum_integer-6242f
+54f134e59ef.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\rawpointer/287f5d443a8abdf1\\out/librawpointer-28
+7f5d443a8abdf1.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\log/e12a1f08b5dbc804\\out/liblog-e12a1f08b5dbc804.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\fnv/f8fbd72cc00727d6\\out/libfnv-f8fbd72cc00727d6.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\chrono/aae26c2e2ecdd60e\\out/libchrono-aae26c2e2ecdd60e.rlib" "C:\\
+projects\\ls\\hypura_vk\\target\\debug\\build\\num-traits/dd04e0e6b5401df1\\out/libnum_traits-dd04e0e6b5401df1.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\sysinfo/83dc1f3eb5624130\\out/libsysinfo-83dc1f3eb5624130.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\memchr/fcb114ab955fee68\\out/libmemchr-fcb114ab955fee68.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\ntapi/406665c09d59ca22\\out/libntapi-406665c09d59ca22.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\winapi/2d0907249702cac8\\out/libwinapi-2d0907249702cac8.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\libc/9d431692a49eaed3\\out/liblibc-9d431692a49eaed3.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\windows/8580cd0865057b30\\out/libwindows-8580cd0865057b30.rlib" "C:
+\\projects\\ls\\hypura_vk\\target\\debug\\build\\windows-core/154152b9dba18216\\out/libwindows_core-154152b9dba18216.rl
+ib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\windows-result/1d49e780ade39139\\out/libwindows_result-1d49e780
+ade39139.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\windows-targets/55224c9ba71c355d\\out/libwindows_tar
+gets-55224c9ba71c355d.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\rayon/eacda7a2cbfd4427\\out/librayon-eacda7a2cbfd4427.rlib" "C:\\pr
+ojects\\ls\\hypura_vk\\target\\debug\\build\\rayon-core/11267aac2bb4ba31\\out/librayon_core-11267aac2bb4ba31.rlib" "C:\
+\projects\\ls\\hypura_vk\\target\\debug\\build\\crossbeam-deque/d6f09de4a459e505\\out/libcrossbeam_deque-d6f09de4a459e5
+05.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\crossbeam-epoch/900908d2bfcd7756\\out/libcrossbeam_epoch-9
+00908d2bfcd7756.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\crossbeam-utils/dc28b405d9ef9a2c\\out/libcros
+sbeam_utils-dc28b405d9ef9a2c.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\either/1e71bd0f770a1c03\\out/libeither-1e71bd0f770a1c03.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\anyhow/f67fcb0247f3b33f\\out/libanyhow-f67fcb0247f3b33f.rlib" "C:\\
+projects\\ls\\hypura_vk\\target\\debug\\build\\thiserror/1349ff7c0d837528\\out/libthiserror-1349ff7c0d837528.rlib" "C:\
+\projects\\ls\\hypura_vk\\target\\debug\\build\\byteorder/6aebf9e24fea1c7d\\out/libbyteorder-6aebf9e24fea1c7d.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\tokio/6a1cdd66134b47d7\\out/libtokio-6a1cdd66134b47d7.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\socket2/4e12cb52975fb876\\out/libsocket2-4e12cb52975fb876.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\bytes/ef55211aaab684ca\\out/libbytes-ef55211aaab684ca.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\mio/c66551b31b9302d4\\out/libmio-c66551b31b9302d4.rlib" "C:\\projec
+ts\\ls\\hypura_vk\\target\\debug\\build\\windows-sys/80570a297a633049\\out/libwindows_sys-80570a297a633049.rlib" "C:\\p
+rojects\\ls\\hypura_vk\\target\\debug\\build\\parking_lot/00bdf07afe8a1348\\out/libparking_lot-00bdf07afe8a1348.rlib" "
+C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\parking_lot_core/b7ab38f2f46d4f98\\out/libparking_lot_core-b7ab38f2f
+46d4f98.rlib" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\windows-link/7366d5aefca8788c\\out/libwindows_link-73
+66d5aefca8788c.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\cfg-if/aeab9fa72fd24d10\\out/libcfg_if-aeab9fa72fd24d10.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\smallvec/82475430226522a8\\out/libsmallvec-82475430226522a8.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\lock_api/f72336fcbc2e8385\\out/liblock_api-f72336fcbc2e8385.rlib" "
+C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\scopeguard/6558da5aaf4a59a7\\out/libscopeguard-6558da5aaf4a59a7.rlib
+" "C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\pin-project-lite/d5ad734782dea714\\out/libpin_project_lite-d5ad73
+4782dea714.rlib" 
+"C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\serde\\17cfec9204f5c675\\out/libserde-17cfec9204f5c675.rlib" "C:\\p
+rojects\\ls\\hypura_vk\\target\\debug\\build\\serde_core/91e362875abe3796\\out/libserde_core-91e362875abe3796.rlib" "<s
+ysroot>\\lib\\rustlib\\x86_64-pc-windows-msvc\\lib/{libstd-*,libpanic_unwind-*,libcfg_if-*,libwindows_link-*,librustc_d
+emangle-*,libstd_detect-*,libhashbrown-*,librustc_std_workspace_alloc-*,libunwind-*,librustc_std_workspace_core-*,libal
+loc-*,libcore-*,libcompiler_builtins-*}.rlib" "vulkan-1.lib" "ntdll.lib" "advapi32.lib" "credui.lib" "kernel32.lib" 
+"secur32.lib" "legacy_stdio_definitions.lib" "C:\\Users\\laszl\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f
+\\windows_x86_64_msvc-0.52.6\\lib\\windows.0.52.0.lib" "C:\\Users\\laszl\\.cargo\\registry\\src\\index.crates.io-1949cf
+8c6b5b557f\\windows_x86_64_msvc-0.52.6\\lib\\windows.0.52.0.lib" "C:\\Users\\laszl\\.cargo\\registry\\src\\index.crates
+.io-1949cf8c6b5b557f\\windows_x86_64_msvc-0.52.6\\lib\\windows.0.52.0.lib" "kernel32.lib" "kernel32.lib" "ntdll.lib" 
+"userenv.lib" "ws2_32.lib" "dbghelp.lib" "synchronization.lib" "/defaultlib:msvcrt" "/NXCOMPAT" 
+"/LIBPATH:C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\hypura-sys/eeeb5a5aee1f9b30\\out\\llama-build\\ggml\\src" 
+"/LIBPATH:C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\hypura-sys/eeeb5a5aee1f9b30\\out\\llama-build\\ggml\\src\\
+ggml-vulkan" 
+"/LIBPATH:C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\hypura-sys/eeeb5a5aee1f9b30\\out\\llama-build\\src" 
+"/LIBPATH:C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\hypura-sys/eeeb5a5aee1f9b30\\out" "/LIBPATH:C:\\Program 
+Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\atlmfc\\lib\\x64" 
+"/LIBPATH:C:\\Users\\laszl\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\windows_x86_64_msvc-0.52.6\\lib" 
+"/OUT:C:\\projects\\ls\\hypura_vk\\target\\debug\\build\\hypura/57f56387ad293495\\out\\hypura.exe" "/OPT:REF,NOICF" 
+"/DEBUG" "/PDBALTPATH:%_PDB%" "/NATVIS:<sysroot>\\lib\\rustlib\\etc\\intrinsic.natvis" 
+"/NATVIS:<sysroot>\\lib\\rustlib\\etc\\liballoc.natvis" "/NATVIS:<sysroot>\\lib\\rustlib\\etc\\libcore.natvis" 
+"/NATVIS:<sysroot>\\lib\\rustlib\\etc\\libstd.natvis"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: LINK : fatal error LNK1181: Eingabedatei "vulkan-1.lib" kann nicht ge├Âffnet werden.
+          
+
+error: could not compile `hypura` (bin "hypura") due to 1 previous error
+warning: unused dependency `linked-hash-map`
+  --> Cargo.toml:61:1
+   |
+61 | linked-hash-map = "0.5"
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `linked-hash-map`
+warning: unused dependency `memmap2`
+  --> Cargo.toml:60:1
+   |
+60 | memmap2 = "0.9"
+   | ^^^^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `memmap2`
+warning: unused dependency `toml`
+  --> Cargo.toml:24:1
+   |
+24 | toml = "0.8"
+   | ^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `toml`
+warning: unused dependency `tower`
+  --> Cargo.toml:29:1
+   |
+29 | tower = "0.4"
+   | ^^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `tower`
+warning: unused dependency `uuid`
+  --> Cargo.toml:62:1
+   |
+62 | uuid = { version = "1", features = ["v4"] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `uuid`
+warning: `hypura` (manifest) generated 5 warnings

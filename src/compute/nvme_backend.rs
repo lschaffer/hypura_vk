@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::ffi::{c_void, CStr, CString};
-use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -68,14 +67,14 @@ struct IoCompletion {
 }
 
 /// Multi-threaded I/O pool for NVMe reads. Manages worker threads,
-/// each with its own F_NOCACHE fd to the model file.
+/// each with its own uncached file handle to the model file.
 pub struct IoPool {
     /// Channel for submitting tasks (None when pool is stopping).
     tx: Option<std::sync::mpsc::Sender<IoPoolTask>>,
     /// Worker thread handles.
     handles: Vec<std::thread::JoinHandle<()>>,
-    /// Per-worker file descriptors (for cleanup).
-    worker_fds: Vec<i32>,
+    /// Per-worker file handles (for cleanup).
+    worker_fds: Vec<crate::platform::FileHandle>,
     /// Throughput tracking: total bytes loaded by all workers.
     pub bytes_loaded: Arc<AtomicU64>,
     /// Throughput tracking: total load time in nanoseconds.
@@ -98,12 +97,8 @@ impl IoPool {
         let mut handles = Vec::with_capacity(num_workers);
 
         for i in 0..num_workers {
-            let file = std::fs::File::open(model_path)?;
-            let fd = file.as_raw_fd();
-            unsafe {
-                libc::fcntl(fd, libc::F_NOCACHE, 1);
-            }
-            std::mem::forget(file);
+            let fd = crate::platform::open_uncached(model_path)?;
+            let worker_fd = fd.clone();
             worker_fds.push(fd);
 
             let rx = rx.clone();
@@ -113,7 +108,7 @@ impl IoPool {
 
             let handle = std::thread::Builder::new()
                 .name(format!("hypura-io-{i}"))
-                .spawn(move || io_worker(fd, rx, state, bytes_loaded, load_time_ns))
+                .spawn(move || io_worker(worker_fd, rx, state, bytes_loaded, load_time_ns))
                 .expect("failed to spawn I/O worker");
             handles.push(handle);
         }
@@ -155,18 +150,16 @@ impl Drop for IoPool {
             let _ = handle.join();
         }
 
-        // Close per-worker fds
-        for fd in &self.worker_fds {
-            unsafe {
-                libc::close(*fd);
-            }
+        // Close per-worker handles
+        for fd in self.worker_fds.drain(..) {
+            crate::platform::close_file(fd);
         }
     }
 }
 
 /// I/O worker thread: pulls tasks from shared channel, executes pread.
 fn io_worker(
-    fd: i32,
+    fd: crate::platform::FileHandle,
     rx: Arc<Mutex<std::sync::mpsc::Receiver<IoPoolTask>>>,
     state: Arc<PrefetchState>,
     bytes_loaded: Arc<AtomicU64>,
@@ -185,7 +178,7 @@ fn io_worker(
         let mut total = 0u64;
 
         for &(offset, size, file_offset) in &task.regions {
-            pread_region(fd, task.base, offset, size, file_offset);
+            pread_region(&fd, task.base, offset, size, file_offset);
             total += size as u64;
         }
 
@@ -214,18 +207,22 @@ fn io_worker(
 }
 
 /// Perform pread I/O for a single region. Standalone function used by IoPool workers.
-fn pread_region(fd: i32, base: *mut u8, offset: usize, size: usize, file_offset: u64) {
+fn pread_region(
+    fd: &crate::platform::FileHandle,
+    base: *mut u8,
+    offset: usize,
+    size: usize,
+    file_offset: u64,
+) {
     let dst = unsafe { base.add(offset) };
     let mut read = 0usize;
     while read < size {
-        let n = unsafe {
-            libc::pread(
-                fd,
-                dst.add(read) as *mut c_void,
-                size - read,
-                (file_offset + read as u64) as libc::off_t,
-            )
-        };
+        let n = crate::platform::read_at(
+            fd,
+            unsafe { dst.add(read) },
+            size - read,
+            file_offset + read as u64,
+        );
         if n <= 0 {
             break;
         }
@@ -612,7 +609,7 @@ impl PrefetchState {
         for &(offset, size, _) in regions {
             let ptr = unsafe { base.add(offset) };
             unsafe {
-                libc::madvise(ptr as *mut c_void, size, libc::MADV_FREE);
+                crate::platform::advise_reclaimable(ptr, size);
             }
         }
 
@@ -1007,10 +1004,9 @@ impl PrefetchState {
                                         let offset = ev_layout.expert_buffer_offset(ev_e);
                                         let ptr = unsafe { base.add(offset) };
                                         unsafe {
-                                            libc::madvise(
-                                                ptr as *mut c_void,
+                                            crate::platform::advise_reclaimable(
+                                                ptr,
                                                 ev_layout.expert_stride,
-                                                libc::MADV_FREE,
                                             );
                                         }
                                     }
@@ -1256,24 +1252,16 @@ impl PrefetchState {
         }
 
         // Allocate resident buffer
-        let base = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                total_size,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_ANON | libc::MAP_PRIVATE,
-                -1,
-                0,
-            )
+        let base = match unsafe { crate::platform::anon_alloc(total_size) } {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to allocate resident FFN buffer ({:.1} GB): {e}",
+                    total_size as f64 / 1e9,
+                );
+                return None;
+            }
         };
-        if base == libc::MAP_FAILED {
-            tracing::warn!(
-                "Failed to allocate resident FFN buffer ({:.1} GB)",
-                total_size as f64 / 1e9,
-            );
-            return None;
-        }
-        let base = base as *mut u8;
 
         tracing::info!(
             "Resident FFN buffer: {:.1} GB for {} layers (layers 0-{})",
@@ -1645,10 +1633,7 @@ impl Drop for PrefetchState {
         // Release resident FFN buffer
         if !self.resident_ffn_base.is_null() && self.resident_ffn_size > 0 {
             unsafe {
-                libc::munmap(
-                    self.resident_ffn_base as *mut libc::c_void,
-                    self.resident_ffn_size,
-                );
+                crate::platform::anon_free(self.resident_ffn_base, self.resident_ffn_size);
             }
         }
     }
@@ -1717,12 +1702,11 @@ impl ExpertPool {
     pub fn release_layer(&mut self, layer_idx: u32) {
         if let Some(slots) = self.layer_slots.remove(&layer_idx) {
             for slot in slots {
-                // MADV_FREE the slot's pages
+                // Mark the slot's pages reclaimable
                 unsafe {
-                    libc::madvise(
-                        self.pool_base.add(slot * self.slot_size) as *mut c_void,
+                    crate::platform::advise_reclaimable(
+                        self.pool_base.add(slot * self.slot_size),
                         self.slot_size,
-                        libc::MADV_FREE,
                     );
                 }
                 self.free_slots.push(slot);
@@ -1820,20 +1804,13 @@ impl HypuraBuftController {
         }
 
         let aligned = (max_ffn_size + 4095) & !4095;
-        let ptr = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                aligned,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_ANON | libc::MAP_PRIVATE,
-                -1,
-                0,
-            )
+        let ptr = match unsafe { crate::platform::anon_alloc(aligned) } {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!("Failed to allocate FFN loading scratch ({aligned} bytes): {e}");
+                return;
+            }
         };
-        if ptr == libc::MAP_FAILED {
-            tracing::warn!("Failed to allocate FFN loading scratch ({aligned} bytes)");
-            return;
-        }
 
         *self.loading_scratch.lock().unwrap() = ptr as *mut u8;
         self.loading_scratch_size
@@ -1858,7 +1835,7 @@ impl HypuraBuftController {
         let mut scratch = self.loading_scratch.lock().unwrap();
         let size = self.loading_scratch_size.swap(0, Ordering::Relaxed);
         if !scratch.is_null() && size > 0 {
-            unsafe { libc::munmap(*scratch as *mut libc::c_void, size) };
+            unsafe { crate::platform::anon_free(*scratch, size) };
             *scratch = std::ptr::null_mut();
         }
     }

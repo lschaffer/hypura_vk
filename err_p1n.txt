@@ -1,0 +1,5 @@
+﻿
+error: linking with `link.exe` failed: exit code: 1181
+error: could not compile `hypura` (bin "hypura") due to 1 previous error
+
+
