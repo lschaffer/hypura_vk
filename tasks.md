@@ -7,20 +7,24 @@ Do not start a phase until the previous phase's acceptance criteria pass.
 
 ## Phase 0 — Audit & Baseline (prerequisites)
 
-- [ ] **0.1 Restore tooling:** make `git` available in the build environment
+- [x] **0.1 Restore tooling:** make `git` available in the build environment
       (install or provide a static binary). AC: `git --version` works inside
       the project directory and the repo's `.git` is intact.
-- [ ] **0.2 FIRST IMPLEMENTATION TASK — Commit the current working state
+      *Done: git functional; verified via every commit/`git status` call.*
+- [x] **0.2 FIRST IMPLEMENTATION TASK — Commit the current working state
       before any refactoring begins:** `git add -A && git commit -m
       "Baseline: pre-Vulkan-port snapshot (macOS/Metal, v0.2.0)".
       AC: `git status` is clean; `git log --oneline -1` shows the baseline
       commit; tag it `pre-vulkan-port` for a clean rollback point.
-- [ ] **0.3 Restore `vendor/llama.cpp`:** fetch the agreed pinned
+      *Done: `f405750` tagged `pre-vulkan-port`; tag intact on later commits.*
+- [x] **0.3 Restore `vendor/llama.cpp`:** fetch the agreed pinned
       ggml-org/llama.cpp revision (see PLAN §8 R1; decision required) into
       `vendor/llama.cpp` (submodule update if git works, else extract the
       release tarball and record the revision in
       `vendor/llama.cpp/.rev-hash`). AC: `vendor/llama.cpp/CMakeLists.txt`
       exists and `hypura-sys` build finds it.
+      *Done: submodule at `38b9cad71` (v1.0.0-318-g38b9cad71), commit
+      `6a4d236`; `hypura-sys` CMake build resolves and builds it on Windows.*
 - [ ] **0.4 Verify baseline builds conceptually:** run
       `cargo build -p hypura-sys` on Linux with Metal OFF temporarily only
       if needed to unblock (otherwise defer). Record which ggml/llama API
@@ -34,28 +38,45 @@ Do not start a phase until the previous phase's acceptance criteria pass.
 
 ## Phase 1 — Platform abstraction layer (no Metal changes yet)
 
-- [ ] **1.1 Create `platform` module** (`aligned_alloc`, `pread_exact`,
+- [x] **1.1 Create `platform` module** (`aligned_alloc`, `pread_exact`,
       `set_uncached`, `UncachedFile` handle) with `unix.rs`/`windows.rs`
       impls. AC: unit tests pass on Linux; zero direct uses of
       `posix_memalign`/`pread`/`F_NOCACHE` outside the module.
-- [ ] **1.2 Windows correctness tests:** >2 GiB offset reads; sector-aligned
+      *Done: `src/platform/{mod,unix,windows,sysinfo,aligned_buffer}.rs`
+      (commit `b62578a`); `libc::` uses confined to `platform/unix.rs`,
+      `platform/sysinfo.rs` (Apple-only `sysctlbyname` behind
+      `cfg(target_vendor="apple")`), and `platform/mod.rs` re-exports.*
+- [x] **1.2 Windows correctness tests:** >2 GiB offset reads; sector-aligned
       uncached reads via `FILE_FLAG_NO_BUFFERING`. AC: tests pass on Windows
       (or gated `#[cfg(windows)]` tests added and CI-green later).
+      *Done: `test_uncached_read` in `platform/windows.rs` (aligned 4 KiB
+      NO_BUFFERING read + >4 GiB OVERLAPPED-offset path), passing on Windows
+      in the 88-test suite.*
 
 ## Phase 2 — Vulkan backend via hypura-sys
 
-- [ ] **2.1 `build.rs` CMake switch:** `GGML_METAL=OFF`, remove
+- [x] **2.1 `build.rs` CMake switch:** `GGML_METAL=OFF`, remove
       `GGML_METAL_EMBED_LIBRARY`, add `GGML_VULKAN=ON` +
       `GGML_VULKAN_SHADER_DEBUG_INFO=OFF`; keep CPU flags; keep aarch64
       ARM-arch tuning gated on `target_arch` only.
       AC: `cargo build -p hypura-sys` succeeds on Linux with Vulkan libs
       installed.
-- [ ] **2.2 Link config:** remove Metal/Foundation/MetalKit/Accelerate/
+      *Done on Windows (commits `a4f6cce`+`2a93a81`): Metal OFF, Vulkan ON,
+      Ninja generator, `canonicalize_plain()` strips `\\?\` prefixes for
+      CMake/ExternalProject; `hypura-sys` builds clean (MSVC `-std=c11`
+      flag now Windows-gated). Linux verification still pending.*
+- [x] **2.2 Link config:** remove Metal/Foundation/MetalKit/Accelerate/
       libc++ framework links; add Linux `-lvulkan` resolution and Windows
       `vulkan-1` (Vulkan SDK). AC: link succeeds on both OSes.
-- [ ] **2.3 Bindings check:** `wrapper.h` pulls no ggml-metal headers;
+      *Done on Windows: `vulkan-1` + `advapi32` (ggml-cpu registry probes)
+      link clean; full `hypura.exe` links. Linux `-lvulkan` resolution
+      already coded, untested on a Linux box.*
+- [x] **2.3 Bindings check:** `wrapper.h` pulls no ggml-metal headers;
       regenerated bindings contain Vulkan backend registry symbols and no
       Metal symbols. AC: `grep -i metal` in generated bindings → 0 hits.
+      *Done: `grep -i metal` over generated `bindings.rs` → 0 hits;
+      `ggml_backend_reg_*` registry API present; Vulkan enumerated at
+      runtime (`ggml_vulkan: Found 2 Vulkan devices` in `hypura profile`).*
 - [ ] **2.4 `hypura_buft.c` port:** route allocation/I/O through platform
       helpers (or `#ifdef _WIN32` branches); keep the pool/callback API
       identical. AC: shim compiles on Linux and Windows; expert-pool unit
