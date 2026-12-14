@@ -36,6 +36,14 @@ test_*.rs
 # Session files (tealkit)
 .tealkit/
 
+# Build logs / scratch output from port debugging
+build_err*.txt
+build_log*.txt
+clippy_out*.txt
+test_out*.txt
+test_err.txt
+compute_metal_hits.txt
+
 # Docs screenshots and scratch logs
 docs/*.png
 docs/*.txt

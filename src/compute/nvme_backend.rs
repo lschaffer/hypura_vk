@@ -2330,7 +2330,11 @@ fn regex_escape(s: &str) -> String {
 
 /// cb_eval callback — tracks layer transitions, intercepts router output,
 /// and triggers expert-aware prefetch/release with co-activation predictions.
-pub extern "C" fn eval_callback(
+///
+/// # Safety
+/// `tensor` and `user_data` must point to valid, live ggml objects for the
+/// duration of the callback (guaranteed by the ggml scheduler).
+pub unsafe extern "C" fn eval_callback(
     tensor: *mut hypura_sys::ggml_tensor,
     ask: bool,
     user_data: *mut c_void,

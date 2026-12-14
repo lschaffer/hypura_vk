@@ -80,7 +80,17 @@ pub fn is_profile_stale(profile: &HardwareProfile) -> bool {
 }
 
 fn dirs_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+    // USERPROFILE is the Windows equivalent of HOME; fall back to temp
+    // directories per-OS before giving up.
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_else(|_| {
+            if cfg!(windows) {
+                std::env::temp_dir().display().to_string()
+            } else {
+                "/tmp".into()
+            }
+        });
     PathBuf::from(home).join(".hypura")
 }
 

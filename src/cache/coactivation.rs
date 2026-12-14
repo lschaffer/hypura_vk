@@ -163,7 +163,15 @@ impl CoActivationMatrix {
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "unknown".into());
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+        let home = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_else(|_| {
+                if cfg!(windows) {
+                    std::env::temp_dir().display().to_string()
+                } else {
+                    "/tmp".into()
+                }
+            });
         PathBuf::from(home)
             .join(".hypura")
             .join("coactivation")

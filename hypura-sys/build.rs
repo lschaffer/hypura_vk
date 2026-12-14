@@ -204,6 +204,9 @@ fn main() {
             }
         }
         println!("cargo:rustc-link-lib=dylib=vulkan-1");
+        // ggml-cpu probes the Windows registry (RegOpenKeyExA & friends) for
+        // CPU brand strings; advapi32.lib is not linked by rustc by default.
+        println!("cargo:rustc-link-lib=dylib=advapi32");
     }
 
     // C++ standard library
@@ -219,14 +222,19 @@ fn main() {
     // Compile our custom buffer type C shim
     let src_dir = PathBuf::from(&manifest_dir).join("src");
     let include_ggml_internal = llama_dir.join("ggml/src");
-    cc::Build::new()
+    let mut cc_build = cc::Build::new();
+    cc_build
         .file(src_dir.join("hypura_buft.c"))
         .include(&llama_dir.join("include"))
         .include(&llama_dir.join("ggml/include"))
         .include(&include_ggml_internal)
-        .include(&src_dir)
-        .flag("-std=c11")
-        .compile("hypura_buft");
+        .include(&src_dir);
+    // `-std=c11` is not understood by MSVC (D9002 warning); MSVC targets
+    // C11 by default in recent versions and cl.exe rejects GNU-style flags.
+    if !cfg!(target_os = "windows") {
+        cc_build.flag("-std=c11");
+    }
+    cc_build.compile("hypura_buft");
     println!("cargo:rerun-if-changed=src/hypura_buft.c");
     println!("cargo:rerun-if-changed=src/hypura_buft.h");
 

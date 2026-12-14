@@ -157,7 +157,11 @@ impl UncachedFile {
     }
 
     /// Loop until `size` bytes are read or EOF.
-    pub fn read_exact_at(&self, mut dst: *mut u8, mut size: usize, mut offset: u64) -> io::Result<usize> {
+    ///
+    /// # Safety
+    /// `dst` must point to a writable buffer of at least `size` bytes for the
+    /// lifetime of this call.
+    pub unsafe fn read_exact_at(&self, mut dst: *mut u8, mut size: usize, mut offset: u64) -> io::Result<usize> {
         let mut total = 0usize;
         while size > 0 {
             let chunk = size.min(u32::MAX as usize) as u32;
@@ -166,7 +170,7 @@ impl UncachedFile {
                 break;
             }
             total += n;
-            dst = unsafe { dst.add(n) };
+            dst = dst.add(n);
             offset += n as u64;
             size -= n;
         }
@@ -345,7 +349,7 @@ mod tests {
 
         // NO_BUFFERING needs aligned buffer/size; page-size chunk is safe.
         let buf = unsafe { aligned_alloc_impl(4096, 4096) }.unwrap();
-        let n = f.read_exact_at(buf, 4096, 0).unwrap();
+        let n = unsafe { f.read_exact_at(buf, 4096, 0) }.unwrap();
         assert_eq!(n, 4096);
         assert_eq!(unsafe { *buf }, 0x5A);
         unsafe { aligned_free_impl(buf) };
@@ -354,7 +358,7 @@ mod tests {
         // actual 4 GiB offset cheaply, but exercise a high 32-bit offset.
         let f2 = UncachedFile::open(&path).unwrap();
         let buf2 = unsafe { aligned_alloc_impl(4096, 4096) }.unwrap();
-        let n2 = f2.read_exact_at(buf2, 4096, (1u64 << 32) + 4096).unwrap();
+        let n2 = unsafe { f2.read_exact_at(buf2, 4096, (1u64 << 32) + 4096) }.unwrap();
         assert_eq!(n2, 0); // past EOF
         unsafe { aligned_free_impl(buf2) };
     }
