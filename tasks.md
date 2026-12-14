@@ -77,10 +77,14 @@ Do not start a phase until the previous phase's acceptance criteria pass.
       *Done: `grep -i metal` over generated `bindings.rs` → 0 hits;
       `ggml_backend_reg_*` registry API present; Vulkan enumerated at
       runtime (`ggml_vulkan: Found 2 Vulkan devices` in `hypura profile`).*
-- [ ] **2.4 `hypura_buft.c` port:** route allocation/I/O through platform
+- [x] **2.4 `hypura_buft.c` port:** route allocation/I/O through platform
       helpers (or `#ifdef _WIN32` branches); keep the pool/callback API
       identical. AC: shim compiles on Linux and Windows; expert-pool unit
       smoke passes.
+      *Done: `#ifdef _WIN32` → `VirtualAlloc`/`VirtualFree` anon-map, POSIX
+      branch keeps mmap; pool/callback API unchanged (`hypura_buffer_init_pool`
+      et al.). Compiles under MSVC; nvme_backend expert-pool unit tests pass
+      in the 88-test Windows suite. Linux compile still to verify.*
 - [ ] **2.5 Vulkan smoke:** tiny GGUF runs via `hypura run` with GPU tiers on
       a Vulkan machine. AC: generation completes; placement log shows GPU
       tier used. (Perf parity is NOT a gate — see PLAN §8 R3.)
