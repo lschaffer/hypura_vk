@@ -14,9 +14,8 @@ pub struct PullSpec {
 
 /// Detect default models directory with priority:
 /// 1. `HYPURA_MODELS_DIR` environment variable
-/// 2. `/Volumes/RealtekData/models` if exists
-/// 3. `~/.hypura/models` if exists
-/// 4. `./models` in current working directory
+/// 2. `~/.hypura/models` if exists (`HOME` or `USERPROFILE`)
+/// 3. `./models` in current working directory
 pub fn detect_default_models_dir() -> PathBuf {
     if let Ok(env_val) = std::env::var("HYPURA_MODELS_DIR") {
         let p = PathBuf::from(env_val);
@@ -25,12 +24,10 @@ pub fn detect_default_models_dir() -> PathBuf {
         }
     }
 
-    let realtek = PathBuf::from("/Volumes/RealtekData/models");
-    if realtek.is_dir() {
-        return realtek;
-    }
-
-    if let Ok(home) = std::env::var("HOME") {
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok();
+    if let Some(home) = home {
         let hypura_dir = PathBuf::from(home).join(".hypura/models");
         if hypura_dir.is_dir() {
             return hypura_dir;

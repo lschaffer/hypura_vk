@@ -88,10 +88,6 @@ impl ModelRegistry {
                     return Some(p);
                 }
             }
-            let realtek = PathBuf::from("/Volumes/RealtekData/models");
-            if realtek.is_dir() {
-                return Some(realtek);
-            }
             None
         });
 
@@ -103,13 +99,19 @@ impl ModelRegistry {
             }
         }
 
-        // 2. Scan current working directory for *.gguf ONLY if not home or root
+        // 2. Scan current working directory for *.gguf ONLY if not home or a
+        //    filesystem root ("/" on Unix, "C:\" on Windows).
         if let Ok(cwd) = std::env::current_dir() {
-            let is_home_or_root = if let Ok(home) = std::env::var("HOME") {
+            let is_root = cwd.parent().is_none(); // true for "/" and "C:\"
+            let is_home_or_root = if let Ok(home) =
+                std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE"))
+            {
                 let home_path = PathBuf::from(home);
-                cwd == home_path || cwd == Path::new("/") || cwd.starts_with(home_path.join("Library"))
+                cwd == home_path
+                    || is_root
+                    || (!cfg!(windows) && cwd.starts_with(home_path.join("Library")))
             } else {
-                cwd == Path::new("/")
+                is_root
             };
 
             if !is_home_or_root {
@@ -352,7 +354,7 @@ pub fn detect_ollama_dir() -> Option<PathBuf> {
         }
     }
 
-    if let Ok(home) = std::env::var("HOME") {
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         let default_ollama = PathBuf::from(home).join(".ollama/models");
         if default_ollama.exists() {
             return Some(default_ollama);

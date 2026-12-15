@@ -4,6 +4,69 @@ All notable changes to the **Hypura** project are documented in this file.
 
 ---
 
+## [0.2.0-windows-vulkan.1] - 2026-12-15
+
+### 🪟 Windows/Vulkan Port — Milestone 1
+
+First release of the Windows port. The macOS/Metal backend is replaced by a
+**Vulkan** backend (via llama.cpp `GGML_VULKAN=ON`), and all OS-specific
+primitives moved behind a new platform abstraction layer. The crate version
+stays `0.2.0`; this is a platform-milestone tag.
+
+#### Platform abstraction layer (`src/platform/`)
+
+- New `platform` module isolating every OS-specific primitive behind a common
+  API with `unix.rs` / `windows.rs` implementations:
+  - `aligned_alloc` / `aligned_free` — `posix_memalign` vs `_aligned_malloc`
+  - `open_direct` / `open_uncached` / `read_at` — `F_NOCACHE` + `pread` vs
+    `FILE_FLAG_NO_BUFFERING` + `FILE_FLAG_SEQUENTIAL_SCAN` + `ReadFile`
+    with `OVERLAPPED` (owned `UncachedFile` handle wrapper on Windows)
+  - `anon_alloc` / `anon_free` — `mmap(MAP_ANON|MAP_PRIVATE)` vs
+    `VirtualAlloc(MEM_RESERVE|MEM_COMMIT, PAGE_READWRITE)`
+  - `advise_reclaimable` — `MADV_FREE`/`MADV_DONTNEED` vs `DiscardVirtualMemory`
+  - `sysinfo` — CPU/RAM/hardware detection (brand string via registry on
+    Windows, `sysctl` on macOS, `/proc` on Linux)
+- Zero direct uses of `posix_memalign`/`pread`/`F_NOCACHE` remain in
+  `src/` outside the platform layer.
+
+#### llama.cpp / hypura-sys
+
+- Vendored llama.cpp submodule refreshed to `38b9cad71`; CMake config now
+  `-DGGML_METAL=OFF -DGGML_VULKAN=ON -DGGML_CPU=ON`, linking static
+  `llama`, `ggml`, `ggml-base`, `ggml-cpu`, `ggml-vulkan` + dynamic
+  `vulkan-1` (Windows) / `libvulkan` (Linux/macOS).
+- `hypura_buft.c` (custom GGML buffer type) ported: `#ifdef _WIN32` branches
+  use `VirtualAlloc`/`VirtualFree` for the demand-zero anon mappings; pool/
+  callback API unchanged. MSVC-safe build (no `-std=c11` flag on Windows).
+- Build links `advapi32` for `ggml-cpu`'s registry-based CPU brand probe.
+
+#### Path & environment portability
+
+- `HOME` → `HOME`/`USERPROFILE` fallback everywhere (model dirs, Ollama dir,
+  co-activation stats); removed hardcoded `/Volumes/RealtekData/models`
+  fallbacks from `model/pull.rs` and `server/registry.rs`.
+- Registry cwd-scan guard now filesystem-root aware (`/` on Unix, `C:\` on
+  Windows) and skips `~/Library` only on non-Windows.
+- Profiler storage detection handles drive-letter mount points (`C:\`).
+
+#### Verification
+
+- `cargo build` green on Windows (MSVC), Vulkan link OK.
+- `cargo test` on Windows: **88 passed / 0 failed** (two consecutive runs,
+  cold 43.22 s / warm 17.81 s), including platform `sysinfo` sanity tests.
+- `hypura.exe --version` and CLI help verified.
+
+#### Known limitations (Windows)
+
+- Direct-I/O reads require sector-aligned offsets/sizes/buffers;
+  `open_uncached` (page-cached) path used where alignment is not guaranteed —
+  functional parity, perf parity is a follow-up (see `tasks.md` Phase 2.5).
+- WDDM VRAM reporting may under/over-report on some drivers.
+- `tasks.md` phases 3–7 (profiler polish, scheduler/compute tuning, e2e
+  regression, full docs sweep) remain open.
+
+---
+
 ## [0.2.8] - 2026-11-24
 
 ### 🚀 Ollama Registry Pull, `llama.cpp` Upgrade & Inkling 2 Mini Support
