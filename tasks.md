@@ -132,7 +132,8 @@ Do not start a phase until the previous phase's acceptance criteria pass.
       unified keeps combined-limit model; discrete uses independent pools
       (GPU tier = VRAM − KV − runtime overhead; RAM tier = usable RAM − KV;
       unified_limit = sum of both). `GPU_RUNTIME_OVERHEAD` re-tuned
-      3.8 GiB → 1.5 GiB for Vulkan (Metal comment removed). All scheduler
+      3.8 GiB → 1.5 GiB for Vulkan, capped at 25% of VRAM so small cards
+      (e.g. 2 GB RX 550X) keep a usable weight budget. All scheduler
       tests pass.*
 - [x] **4.2 `inference.rs`:** remove MTLResidencySet/Metal comments; confirm
       OOM-retry (batch=128) triggers on Vulkan allocation failure; keep

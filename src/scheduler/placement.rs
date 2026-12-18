@@ -210,11 +210,16 @@ fn compute_tier_capacities(
     };
     let gpu_safe_limit = gpu_max.min(usable);
 
+    // Runtime overhead scales with VRAM: a 2 GB card cannot spare 1.5 GiB for
+    // compute buffers — cap the reservation at 25% of VRAM so small cards still
+    // get a usable weight budget (llama.cpp Vulkan scratch for small batches is
+    // far below this). Large cards get the full conservative constant.
     let gpu_overhead = if hw.memory.total_bytes <= 24 * 1024 * 1024 * 1024 {
         3600 * 1024 * 1024
     } else {
         GPU_RUNTIME_OVERHEAD
-    };
+    }
+    .min(gpu_max / 4);
 
     // Split-budget vs unified-memory capacity model (PLAN §3.3):
     // - Unified (iGPU/APU/Apple Silicon): GPU and RAM share one physical pool,
