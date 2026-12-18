@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// Memory/storage tier for tensor placement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum StorageTier {
-    /// Metal GPU (fastest, most limited)
+    /// GPU device memory (fastest, most limited)
     Gpu,
     /// System RAM
     Ram,
@@ -147,7 +147,8 @@ pub struct PlacementSummary {
     pub total_nvme_bytes: u64,
 }
 
-/// Unified memory budget estimation for Apple Silicon.
+/// Unified memory budget estimation for unified-memory systems (Apple Silicon,
+/// AMD APUs, Intel iGPU).
 ///
 /// Replaces the inconsistent per-site overhead estimates (1 GB / 2 GB / 2.5 GB)
 /// with a single computation based on actual model parameters.
@@ -159,7 +160,7 @@ pub struct MemoryBudget {
     pub gpu_committed: u64,
     /// KV cache size in bytes (F16 baseline, before quantization).
     pub kv_cache_bytes: u64,
-    /// Metal compute buffer overhead (~300 MB measured + framework).
+    /// GPU runtime compute buffer overhead (~300 MB measured + framework).
     pub metal_overhead: u64,
     /// OS + page cache reservation.
     pub os_overhead: u64,
@@ -167,25 +168,26 @@ pub struct MemoryBudget {
     pub pool_bytes: u64,
     /// Resident FFN buffer size (if any).
     pub resident_bytes: u64,
-    /// Total committed = gpu + kv + metal + os + pool + resident.
+    /// Total committed = gpu + kv + runtime + os + pool + resident.
     pub total_committed: u64,
     /// Available for new allocations (total_ram - total_committed).
     pub available: u64,
 }
 
-/// Measured Metal compute buffer overhead. The benchmark showed ~273 MB MTL0 +
-/// ~33 MB CPU compute = ~306 MB. Round up to 512 MB for safety.
+/// Measured GPU compute buffer overhead. The Metal benchmark showed ~273 MB
+/// MTL0 + ~33 MB CPU compute = ~306 MB; ggml-vulkan compute buffers are in the
+/// same ballpark. Round up to 512 MB for safety.
 const METAL_COMPUTE_OVERHEAD: u64 = 512 * (1 << 20);
 
-/// OS + page cache reservation. macOS kernel + WindowServer + system daemons
-/// typically consume 3-4 GB on Apple Silicon.
+/// OS + page cache reservation. The desktop OS (macOS kernel + WindowServer,
+/// Windows DWM, Linux desktop) typically consumes 3-4 GB.
 const OS_RESERVED: u64 = 3 * (1 << 30);
 
 impl MemoryBudget {
     /// Compute memory budget from model and hardware parameters.
     ///
-    /// `gpu_tensor_bytes`: total bytes of tensors on Metal GPU.
-    /// `use_mmap`: true if Metal uses mmap (60% commit), false if fread (100%).
+    /// `gpu_tensor_bytes`: total bytes of tensors on the GPU.
+    /// `use_mmap`: true if the backend uses mmap (60% commit), false if fread (100%).
     /// `num_layers`, `num_kv_heads`, `head_dim`, `context_length`: for KV cache.
     /// `kv_quant`: optional KV quantization (reduces KV cache size).
     pub fn compute(

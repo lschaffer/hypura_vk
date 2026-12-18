@@ -90,7 +90,7 @@ pub struct LoadedModel {
     _keep_resident: bool,
 }
 
-/// Strategy for loading a non-NVMe model onto Metal + CPU without over-wiring unified memory.
+/// Strategy for loading a non-NVMe model onto GPU + CPU without over-wiring unified memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PartialOffloadStrategy {
     /// Standard zero-copy mmap without overrides.
@@ -98,10 +98,10 @@ pub enum PartialOffloadStrategy {
     /// Keep zero-copy mmap enabled, overriding only the non-contiguous output-head tensor(s)
     /// (e.g. tied `token_embd.weight` at file offset 0) onto the CPU buffer type while keeping
     /// any output-head tensors contiguous with the GPU layers (e.g. `output_norm.weight` or
-    /// `output.weight` at the end of the file) on Metal GPU.
+    /// `output.weight` at the end of the file) on GPU.
     MmapWithCpuOutputOverride { override_regex: String },
     /// Disable mmap (`use_mmap = false`) when GPU-assigned tensors are interleaved with
-    /// >512 MiB of CPU tensors inside the GGUF file, forcing Metal to allocate exact GPU bytes.
+    /// >512 MiB of CPU tensors inside the GGUF file, forcing the GPU backend to allocate exact GPU bytes.
     NoMmapExactAlloc,
 }
 
@@ -117,7 +117,7 @@ fn escape_regex_literal(s: &str) -> String {
 }
 
 /// Inspect GGUF tensor file offsets to prevent `llama.cpp`'s `get_mapping_range` from
-/// wiring the entire GGUF file into a Metal `MTLResidencySet` during partial GPU offload.
+/// wiring the entire GGUF file into GPU residency during partial GPU offload.
 pub fn select_partial_offload_strategy(
     gguf: &GgufFile,
     n_gpu_layers: i32,
@@ -186,7 +186,7 @@ pub fn select_partial_offload_strategy_with_plan(
     let span_without_output = rep_max.saturating_sub(rep_min);
     if span_without_output > rep_bytes.saturating_add(MAX_MMAP_SLACK_BYTES) {
         tracing::info!(
-            "Partial GPU offload ({}/{} layers): GGUF GPU tensors span {:.2} GiB for {:.2} GiB weights; disabling mmap for exact Metal allocation",
+            "Partial GPU offload ({}/{} layers): GGUF GPU tensors span {:.2} GiB for {:.2} GiB weights; disabling mmap for exact GPU allocation",
             n_gpu_layers,
             total_offloadable,
             span_without_output as f64 / (1u64 << 30) as f64,
@@ -238,7 +238,7 @@ pub fn select_partial_offload_strategy_with_plan(
         let cand_span = cand_max.saturating_sub(cand_min);
 
         // When all repeating layers fit on GPU (`i_gpu_start == 0`) but the model has a RAM spill,
-        // keep large (`>= 128 MiB`) output / tied-embedding tensors on CPU so Metal only wires
+        // keep large (`>= 128 MiB`) output / tied-embedding tensors on CPU so the GPU only wires
         // the repeating layers (`~14.06 GiB` on Qwen 3.8 27B instead of `15.65 GiB`).
         let force_cpu_for_budget = has_ram_spill && t.size_bytes >= 128 * 1024 * 1024;
 
@@ -252,7 +252,7 @@ pub fn select_partial_offload_strategy_with_plan(
     }
 
     // Ensure any sparse N-gram / PLE embedding tables (e.g. Qwen 3.8 Flash Next 51B table)
-    // are explicitly overridden onto the CPU buffer type so they are never wired into Metal GPU residency.
+    // are explicitly overridden onto the CPU buffer type so they are never wired into GPU residency.
     for t in &gguf.tensors {
         let name_lower = t.name.to_ascii_lowercase();
         if (name_lower.contains("ngram") || name_lower.contains("ple_") || name_lower.contains("n_gram"))
@@ -275,7 +275,7 @@ pub fn select_partial_offload_strategy_with_plan(
         let kept_span = cur_max.saturating_sub(cur_min);
         let full_span = all_max.saturating_sub(all_min);
         tracing::info!(
-            "Partial GPU offload ({}/{} layers): overriding {:?} to CPU so Metal wires {:.2} GiB instead of {:.2} GiB via mmap",
+            "Partial GPU offload ({}/{} layers): overriding {:?} to CPU so the GPU wires {:.2} GiB instead of {:.2} GiB via mmap",
             n_gpu_layers,
             total_offloadable,
             non_contiguous_names,
@@ -408,8 +408,8 @@ pub fn load_model(
     let dense_ffn_streaming = plan.inference_mode == InferenceMode::DenseFfnStreaming;
     let any_streaming = expert_streaming || dense_ffn_streaming;
 
-    // Expert/dense-FFN streaming: use_mmap=false so Metal creates individual GPU buffers
-    // for resident tensors instead of one giant MTLBuffer for the entire model file.
+    // Expert/dense-FFN streaming: use_mmap=false so the backend creates individual GPU buffers
+    // for resident tensors instead of one giant buffer for the entire model file.
     let use_mmap = !any_streaming;
     if dense_ffn_streaming {
         controller.enable_dense_ffn_scratch(gguf);
@@ -907,8 +907,8 @@ pub fn generate_from_loaded(
     };
     // Disable `op_offload` during partial GPU offload (`!loaded.all_layers_on_gpu`):
     // on hybrid recurrent/attention models (like Qwen 3.5 / 3.8 27B), `op_offload = true`
-    // bounces individual matmuls inside CPU layers back and forth across CPU<->Metal,
-    // exploding `graph splits` from 3 to 99 and inflating the Metal compute buffer from
+    // bounces individual matmuls inside CPU layers back and forth across CPU<->GPU,
+    // exploding `graph splits` from 3 to 99 and inflating the GPU compute buffer from
     // ~83 MiB to >1.24 GiB. With `GGML_CPU_ARM_ARCH=armv8.6-a+dotprod+fp16+i8mm`, CPU layers
     // execute directly on ARM64 NEON `i8mm` / `dotprod` with only 3 graph splits.
     let op_offload = loaded.all_layers_on_gpu;
@@ -918,7 +918,7 @@ pub fn generate_from_loaded(
     anyhow::ensure!(!tokens.is_empty(), "Prompt tokenized to zero tokens");
 
     // Dynamic context calculation: keep within config.n_ctx bounds to ensure
-    // KV cache allocations stay within the reserved Metal working set limit.
+    // KV cache allocations stay within the reserved GPU working set limit.
     let gen_headroom = sampling.max_tokens.min(4096).max(512);
     let effective_ctx = (prompt_len + gen_headroom).min(n_ctx_limit).max(1024);
 
@@ -928,7 +928,7 @@ pub fn generate_from_loaded(
         .map_or(true, |s| s.n_ctx < effective_ctx);
 
     if need_new_ctx {
-        // Release previous Metal KV buffers first so old and new contexts never coexist
+        // Release previous GPU KV buffers first so old and new contexts never coexist
         loaded.cached_session = None;
 
         // Pre-allocate up to min(n_ctx_limit, 32768) right from Turn 1 (since
@@ -1118,15 +1118,15 @@ pub fn generate_from_loaded(
     }
 
     if let Some(first_err) = prefill_err {
-        // Destroy poisoned LlamaContext immediately (`ggml-metal` latches `ctx->has_error = true`
-        // after any command buffer failure and requires recreating the backend to recover).
+        // Destroy poisoned LlamaContext immediately (ggml backends latch `ctx->has_error = true`
+        // after a failed command submission and require recreating the backend to recover).
         loaded.cached_session = None;
 
         let is_oom_code = first_err.to_string().contains("-3");
         if !token_tx.is_closed() && is_oom_code && default_ubatch > 128 {
             let fallback_batch = n_batch.min(128);
             tracing::warn!(
-                "Metal command buffer OOM during prompt prefill ({first_err}); recreating backend with conservative batch=128 and retrying once..."
+                "GPU OOM during prompt prefill ({first_err}); recreating backend with conservative batch=128 and retrying once..."
             );
             let retry_ctx = create_loaded_context(
                 loaded,
@@ -1273,7 +1273,7 @@ pub fn generate_from_loaded(
     }
 
     if let Some(e) = decode_err {
-        // Destroy poisoned LlamaContext so the next request gets a fresh Metal backend
+        // Destroy poisoned LlamaContext so the next request gets a fresh GPU backend
         loaded.cached_session = None;
         return Err(e);
     }
@@ -1306,7 +1306,7 @@ pub fn generate_from_loaded(
 }
 
 /// Compute GPU budget for model weights (bytes) after reserving space for
-/// KV cache and compute buffers within the Metal working set.
+/// KV cache and compute buffers within the GPU working set.
 pub fn compute_gpu_budget(hw: &HardwareProfile, metadata: &ModelMetadata, context_length: u32) -> u64 {
     let raw_vram = hw.gpu.as_ref().map_or(0, |g| g.vram_bytes);
     let max_memory_limit = (hw.memory.total_bytes as f64 * 0.90) as u64;
@@ -1363,9 +1363,10 @@ pub fn compute_gpu_budget(hw: &HardwareProfile, metadata: &ModelMetadata, contex
     };
 
     let runtime_overhead: u64 = if hw.memory.total_bytes <= 24 * 1024 * 1024 * 1024 {
-        // On 24 GB machines, reserve 3.6 GB below recommendedMaxWorkingSetSize (~19.1 GB) for
-        // Metal compute buffers + safety margin, allowing all 65 repeating layers (14.06 GiB)
-        // of Qwen 3.8 27B onto Metal while keeping tied token_embd.weight (1.59 GiB) on CPU.
+        // On constrained machines reserve 3.6 GB for GPU compute buffers + safety
+        // margin (Metal-tuned figure kept as conservative baseline; Vulkan runtime
+        // scratch is typically smaller). Keeps large repeating-layer blocks on GPU
+        // while letting big tied embeddings spill to CPU.
         3600 * 1024 * 1024
     } else {
         3800 * 1024 * 1024
@@ -1378,9 +1379,9 @@ pub fn compute_gpu_budget(hw: &HardwareProfile, metadata: &ModelMetadata, contex
 
 /// Derive `n_gpu_layers` from a PlacementPlan.
 ///
-/// In expert-streaming mode, expert tensors are on the Hypura NVMe buffer (not Metal),
+/// In expert-streaming mode, expert tensors are on the Hypura NVMe buffer (not GPU),
 /// so they don't count against GPU working set or the NVMe-layer cutoff. All layers
-/// can be offloaded to Metal — the eval_callback loads expert data on demand.
+/// can be offloaded to the GPU — the eval_callback loads expert data on demand.
 ///
 /// In other modes, caps at the minimum of:
 /// 1. The first NVMe layer (layers with NVMe tensors must stay on CPU)
@@ -1421,7 +1422,7 @@ pub fn gpu_layers_from_placement(
             max_layer = max_layer.max(layer_idx as i32);
 
             // In streaming modes, NVMe-streamed tensors go to the Hypura pool buffer,
-            // not Metal shared buffers — don't count them for GPU budget/NVMe cutoff.
+            // not backend shared buffers — don't count them for GPU budget/NVMe cutoff.
             if expert_streaming {
                 let role = TensorRole::from_name(&t.name);
                 if matches!(role, TensorRole::MoeFusedExperts) {
@@ -1473,7 +1474,7 @@ pub fn gpu_layers_from_placement(
 
     // Partial GPU offload: `select_partial_offload_strategy` (`MmapWithCpuOutputOverride`) keeps
     // `output.weight`, `output_norm.weight`, and `token_embd.weight` on CPU so they consume 0 bytes
-    // of Metal buffer memory. Sum repeating layers from the top (`max_layer` down to `0`, matching
+    // of GPU buffer memory. Sum repeating layers from the top (`max_layer` down to `0`, matching
     // `llama.cpp`'s `i_gpu_start..=max_layer` assignment order) up to `gpu_budget_bytes`.
     let mut cumulative: u64 = 0;
     let mut fitting_repeating: i32 = 0;
@@ -1655,8 +1656,8 @@ pub fn generate_with_nvme_scheduling(
         .count();
     tracing::info!("NVMe scheduling: {nvme_count} tensors on custom buffer type");
 
-    // Expert/dense-FFN streaming: use_mmap=false so Metal creates individual GPU buffers
-    // for resident tensors instead of one giant MTLBuffer for the entire model file.
+    // Expert/dense-FFN streaming: use_mmap=false so the backend creates individual GPU buffers
+    // for resident tensors instead of one giant buffer for the entire model file.
     let use_mmap = !matches!(
         plan.inference_mode,
         InferenceMode::ExpertStreaming | InferenceMode::DenseFfnStreaming
@@ -1707,7 +1708,7 @@ pub fn generate_with_nvme_scheduling(
     //
     // Estimate actual committed memory: GPU layers via mmap commit ~60% of their
     // size on Apple Silicon (demand paging), our buffer commits its full allocation,
-    // plus ~2.5 GB for KV cache + Metal overhead.
+    // plus ~2.5 GB for KV cache + GPU runtime overhead.
     //
     // Keep-resident when: estimated_committed + nvme_bytes fits in RAM with 4 GB
     // headroom for page cache. This lets small-spill models (Mixtral 2 GB on 32 GB)
@@ -1724,7 +1725,7 @@ pub fn generate_with_nvme_scheduling(
         .sum();
     let gpu_bytes = model_total_bytes.saturating_sub(buffer_bytes);
     let gpu_committed_estimate = gpu_bytes * 60 / 100; // ~60% committed via mmap
-    let runtime_overhead: u64 = 5 * (1 << 29); // ~2.5 GB for KV cache + Metal
+    let runtime_overhead: u64 = 5 * (1 << 29); // ~2.5 GB for KV cache + GPU runtime
     let estimated_committed = gpu_committed_estimate + buffer_bytes + runtime_overhead;
     let headroom: u64 = 4 * (1 << 30); // 4 GB for page cache + system
 
@@ -1786,7 +1787,7 @@ pub fn generate_with_nvme_scheduling(
     );
 
     tracing::info!(
-        "Memory budget: {:.1} GB committed ({:.1} GPU + {:.1} KV + {:.1} Metal + {:.1} OS), {:.1} GB available",
+        "Memory budget: {:.1} GB committed ({:.1} GPU + {:.1} KV + {:.1} runtime + {:.1} OS), {:.1} GB available",
         memory_budget.total_committed as f64 / 1e9,
         memory_budget.gpu_committed as f64 / 1e9,
         memory_budget.kv_cache_bytes as f64 / 1e9,
@@ -1796,7 +1797,7 @@ pub fn generate_with_nvme_scheduling(
     );
 
     if expert_streaming {
-        // Expert-streaming: non-expert tensors on GPU/Metal, experts on NVMe buffer.
+        // Expert-streaming: non-expert tensors on GPU, experts on NVMe buffer.
         let num_experts = gguf.get_u32("expert_count").unwrap_or(8);
         // Dynamic pool slots: each slot = largest fused expert tensor (~385 MB for Mixtral).
         // Min 6 (2 layers × 3 tensors), max 18 (6 layers).
@@ -1904,7 +1905,7 @@ pub fn generate_with_nvme_scheduling(
     let state_ptr = Arc::into_raw(prefetch_state.clone()) as *mut std::ffi::c_void;
 
     let kv_quant = plan.kv_cache_plan.kv_quantization;
-    // Expert-streaming with use_mmap=false + pool buffer keeps Metal working set small
+    // Expert-streaming with use_mmap=false + pool buffer keeps GPU working set small
     // enough for full batch size. No n_batch reduction needed.
     let effective_batch = config.n_batch;
     let mut ctx = LlamaContext::new_with_callback_and_kv(
@@ -1939,7 +1940,7 @@ pub fn generate_with_nvme_scheduling(
     }
 
     // Hybrid residency: keep first N layers' FFN permanently in RAM.
-    // Uses the unified MemoryBudget (already accounts for GPU, KV, Metal, OS, pool).
+    // Uses the unified MemoryBudget (already accounts for GPU, KV, runtime, OS, pool).
     if dense_ffn_streaming {
         let pool_size = prefetch_state
             .expert_pool
@@ -1970,17 +1971,15 @@ pub fn generate_with_nvme_scheduling(
 
         if per_layer_ffn > 0 {
             let max_resident = (resident_budget / per_layer_ffn) as u32;
-            // Cap conservatively: Metal needs significant headroom for compute
-            // buffers, KV cache, and page cache. On 32 GB M1 Max, 10+ resident
-            // layers causes memory pressure that slows Metal compute more than
-            // the I/O savings. Scale with available memory.
+            // Cap conservatively: the GPU runtime needs significant headroom for
+            // compute buffers, KV cache, and page cache. With tight RAM, many
+            // resident layers cause memory pressure that slows GPU compute more
+            // than the I/O savings. Scale with available memory.
             let num_resident = max_resident.min(num_layers / 4);
             // Only activate residency when available memory is >50% of total RAM.
-            // On 32 GB M1 Max, residency causes memory pressure that slows Metal
-            // compute more than the I/O savings. Needs 64 GB+ to be beneficial.
-            // Residency needs abundant headroom — Metal compute buffers, KV cache,
-            // and page cache all compete with resident data. On 32 GB, even 7 GB
-            // of resident data causes measurable compute slowdown.
+            // Residency needs abundant headroom — GPU compute buffers, KV cache,
+            // and page cache all compete with resident data; on 32 GB machines
+            // even 7 GB of resident data causes measurable compute slowdown.
             let min_available_for_residency = total_ram * 75 / 100;
             if num_resident >= 4 && budget.available > min_available_for_residency {
                 if let Some((base, size, layers, offsets)) =
@@ -2329,10 +2328,11 @@ mod tests {
             },
             gpu: Some(GpuProfile {
                 name: "Apple M4 Pro".into(),
-                vram_bytes: 19069 * 1024 * 1024, // 19069 MiB Metal working set on 24 GB M4 Pro
+                vram_bytes: 19069 * 1024 * 1024, // 19069 MiB GPU working set on 24 GB M4 Pro
                 bandwidth_bytes_per_sec: 273_000_000_000,
                 fp16_tflops: 20.0,
                 backend: GpuBackend::Metal,
+                is_integrated: false,
             }),
             storage: vec![],
             cpu: CpuProfile {
@@ -2389,7 +2389,7 @@ mod tests {
     }
 
     #[test]
-    fn test_select_partial_offload_strategy_prevents_whole_file_metal_mmap() {
+    fn test_select_partial_offload_strategy_prevents_whole_file_gpu_mmap() {
         use crate::model::gguf::{GgmlType, TensorInfo};
 
         // Simulate Qwen 3.8 27B GGUF layout (tied embeddings at offset 0, output_norm right after,
@@ -2446,7 +2446,7 @@ mod tests {
         );
 
         // Partial GPU offload (34/65 layers): without overriding output/tied token_embd onto CPU,
-        // Metal's get_mapping_range would span [0 .. 17.6 GiB] and trigger kIOGPU OOM!
+        // Without this, get_mapping_range would span [0 .. 17.6 GiB] and trigger GPU OOM!
         assert_eq!(
             select_partial_offload_strategy(&gguf, 34),
             PartialOffloadStrategy::MmapWithCpuOutputOverride {
@@ -2456,7 +2456,7 @@ mod tests {
 
         // When `output_norm.weight` is at the end of the file (contiguous with `blk.63`) and only
         // tied `token_embd.weight` is at offset 0, ONLY `token_embd.weight` is overridden to CPU
-        // so `output_norm.weight` stays on Metal and `CPU_Mapped` does not span the whole file.
+        // so `output_norm.weight` stays on GPU and `CPU_Mapped` does not span the whole file.
         let mut trailing_norm_gguf = gguf.clone();
         trailing_norm_gguf.tensors[1].offset = offset;
         assert_eq!(
@@ -2507,6 +2507,7 @@ mod tests {
                 bandwidth_bytes_per_sec: 273_000_000_000,
                 fp16_tflops: 20.0,
                 backend: GpuBackend::Metal,
+                is_integrated: false,
             }),
             storage: vec![],
             cpu: CpuProfile {
@@ -2547,7 +2548,7 @@ mod tests {
 
         // Verify `gpu_layers_from_placement` does NOT subtract CPU-resident non-layer tensors
         // (`token_embd.weight` + `output.weight` ≈ 3.8 GiB) during partial offload, allowing ~57/65
-        // repeating layers (`n_gpu_layers = 58`) on Metal GPU instead of 31.
+        // repeating layers (`n_gpu_layers = 58`) on GPU instead of 31.
         let mut tensors = Vec::new();
         tensors.push(TensorInfo {
             name: "token_embd.weight".into(),

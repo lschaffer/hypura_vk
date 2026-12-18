@@ -69,7 +69,7 @@ pub fn run(model_path: &str, context_length: u32) -> anyhow::Result<()> {
     println!("  Placement Plan");
     if summary.total_gpu_bytes > 0 {
         println!(
-            "    GPU (Metal):    {:>10}   ({} layers)",
+            "    GPU:            {:>10}   ({} layers)",
             format_bytes(summary.total_gpu_bytes),
             summary.layers_on_gpu
         );

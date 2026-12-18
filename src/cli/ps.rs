@@ -93,7 +93,7 @@ pub fn run(host: &str, port: u16) -> anyhow::Result<()> {
         println!(
             "  {:<32} {:<16} {:<10} {:<10} {:<8} {:<8}",
             model.name,
-            "100% Metal/GPU",
+            "100% GPU",
             size_str,
             format!("{} tokens", model.context_size),
             model.details.parameter_size,

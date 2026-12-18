@@ -124,12 +124,12 @@ async fn run_async(
     let mut baseline_result = None;
     if run_baseline {
         // For oversized models, use CPU-only mode (ngl=0) instead of GPU offloading.
-        // This avoids Metal OOM while still providing a valid performance comparison.
+        // This avoids GPU OOM while still providing a valid performance comparison.
         // The baseline will be slow (CPU matmul + swap pressure) but won't crash.
         let baseline_ngl = if baseline_safe {
             n_gpu_layers
         } else {
-            0 // CPU-only: no Metal buffers, just mmap + CPU compute
+            0 // CPU-only: no GPU buffers, just mmap + CPU compute
         };
 
         let baseline_label = if baseline_safe {

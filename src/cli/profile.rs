@@ -57,7 +57,7 @@ fn print_profile(p: &HardwareProfile) {
         println!(
             "    VRAM:        {}{}",
             format_bytes(gpu.vram_bytes),
-            if p.memory.is_unified { " (shared)" } else { "" }
+            if gpu.is_integrated { " (shared)" } else if p.memory.is_unified { " (unified)" } else { "" }
         );
         println!("    Bandwidth:   {}", format_bandwidth(gpu.bandwidth_bytes_per_sec));
         println!("    FP16:        {:.1} TFLOPS", gpu.fp16_tflops);

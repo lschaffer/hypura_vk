@@ -9,8 +9,12 @@ use crate::profiler::types::HardwareProfile;
 use crate::scheduler::prefetch::build_prefetch_schedule;
 use crate::scheduler::types::*;
 
-const OS_OVERHEAD: u64 = 2 * (1 << 30); // 2 GiB reserved for macOS
-const GPU_RUNTIME_OVERHEAD: u64 = 3800 * 1024 * 1024; // 3.8 GiB reserved for compute buffers, graph splits + Metal overhead
+const OS_OVERHEAD: u64 = 2 * (1 << 30); // 2 GiB reserved for the OS kernel + desktop environment
+/// Vulkan runtime overhead: compute buffers, graph splits, command buffers,
+/// staging/descriptor pools. ggml-vulkan allocates far less scratch than
+/// Metal's 3.8 GiB figure; 1.5 GiB is a conservative starting point
+/// (PLAN §4.3 — calibrate with real runs).
+const GPU_RUNTIME_OVERHEAD: u64 = 1536 * 1024 * 1024;
 const SYNC_OVERHEAD_PER_LAYER_US: f64 = 50.0; // 50μs CPU-GPU sync per layer
 const MOE_CACHE_HIT_RATE: f64 = 0.965; // From PowerInfer-2, matches estimator.rs
 
@@ -175,9 +179,9 @@ fn compute_tier_capacities(
 
     let gpu_max = hw.gpu.as_ref().map_or(0, |g| g.vram_bytes);
 
-    // Reserve space for KV cache and GPU runtime (compute buffers, Metal overhead).
-    // On unified memory (Apple Silicon), total RAM is shared between GPU and CPU,
-    // but Metal imposes a hard process limit (recommendedMaxWorkingSetSize, e.g. ~17.8 GB on 24 GB Mac).
+    // Reserve space for KV cache and GPU runtime (compute buffers, Vulkan driver
+    // overhead). On unified memory (iGPU/APU), total RAM is shared between GPU
+    // and CPU; on discrete GPUs the split budget caps each tier independently.
     let raw_kv = estimate_kv_bytes(metadata, context_length);
     // For large contexts (>= 32k or > 4GB raw KV), we auto-quantize to Q4_0 (0.28x) or Q8_0 (0.53x)
     let kv_scale = if context_length >= 32768 || raw_kv > (4u64 << 30) {
@@ -204,7 +208,7 @@ fn compute_tier_capacities(
     } else {
         (raw_kv as f64 * kv_scale) as u64
     };
-    let metal_safe_limit = gpu_max.min(usable);
+    let gpu_safe_limit = gpu_max.min(usable);
 
     let gpu_overhead = if hw.memory.total_bytes <= 24 * 1024 * 1024 * 1024 {
         3600 * 1024 * 1024
@@ -212,11 +216,31 @@ fn compute_tier_capacities(
         GPU_RUNTIME_OVERHEAD
     };
 
-    let gpu_bytes = metal_safe_limit
-        .saturating_sub(kv_headroom)
-        .saturating_sub(gpu_overhead);
-    let ram_bytes = usable.saturating_sub(gpu_bytes).saturating_sub(kv_headroom);
-    let unified_limit = usable.saturating_sub(kv_headroom);
+    // Split-budget vs unified-memory capacity model (PLAN §3.3):
+    // - Unified (iGPU/APU/Apple Silicon): GPU and RAM share one physical pool,
+    //   so the combined GPU+RAM usage must stay under the unified limit.
+    // - Discrete GPU: VRAM is a separate pool. The GPU tier is capped at
+    //   VRAM − KV headroom − runtime overhead; the RAM tier is capped at
+    //   usable RAM − KV headroom and is NOT reduced by GPU tier usage.
+    //   Tensors that miss VRAM spill into RAM (CPU-executed) — the
+    //   "model larger than VRAM" path.
+    let (gpu_bytes, ram_bytes, unified_limit) = if hw.memory.is_unified {
+        let gpu_bytes = gpu_safe_limit
+            .saturating_sub(kv_headroom)
+            .saturating_sub(gpu_overhead);
+        let ram_bytes = usable.saturating_sub(gpu_bytes).saturating_sub(kv_headroom);
+        let unified_limit = usable.saturating_sub(kv_headroom);
+        (gpu_bytes, ram_bytes, unified_limit)
+    } else {
+        let gpu_bytes = gpu_max
+            .saturating_sub(kv_headroom)
+            .saturating_sub(gpu_overhead);
+        let ram_bytes = usable.saturating_sub(kv_headroom);
+        // No extra combined constraint on discrete GPUs: allow the full
+        // sum of both independent pools.
+        let unified_limit = gpu_bytes.saturating_add(ram_bytes);
+        (gpu_bytes, ram_bytes, unified_limit)
+    };
 
     let nvme_peak_bw = hw
         .storage
@@ -1123,6 +1147,7 @@ mod tests {
                 bandwidth_bytes_per_sec: 200_000_000_000,
                 fp16_tflops: 0.0,
                 backend: GpuBackend::Metal,
+                is_integrated: false,
             }),
             memory: MemoryProfile {
                 total_bytes: 32 << 30,
@@ -1323,6 +1348,7 @@ mod tests {
                 bandwidth_bytes_per_sec: 273_000_000_000,
                 fp16_tflops: 20.0,
                 backend: crate::profiler::types::GpuBackend::Metal,
+                is_integrated: false,
             }),
             storage: vec![],
             cpu: crate::profiler::types::CpuProfile {

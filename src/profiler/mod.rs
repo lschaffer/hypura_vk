@@ -15,11 +15,11 @@ pub fn run_full_profile() -> anyhow::Result<HardwareProfile> {
     tracing::info!("Profiling CPU...");
     let cpu = cpu::profile_cpu()?;
 
-    tracing::info!("Profiling memory...");
-    let memory_profile = memory::profile_memory()?;
-
     tracing::info!("Profiling GPU...");
     let gpu = gpu::profile_gpu()?;
+
+    tracing::info!("Profiling memory...");
+    let memory_profile = memory::profile_memory_with_gpu(gpu.clone())?;
 
     tracing::info!("Profiling storage...");
     let storage = storage::profile_storage()?;

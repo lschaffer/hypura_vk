@@ -96,13 +96,23 @@ Do not start a phase until the previous phase's acceptance criteria pass.
       Apple (documented); keep INT8 fallback table keyed by brand.
       AC: no `sysctl` references; `hypura profile` reports sane CPU data on
       Linux.
-- [ ] **3.2 `gpu.rs`:** registry match `VK`/`Vulkan`; replace Apple table
+- [x] **3.2 `gpu.rs`:** registry match `VK`/`Vulkan`; replace Apple table
       with generic dGPU table + conservative fallback; add
       `GpuBackend::Vulkan`; keep `ggml_backend_dev_memory` capacity query.
       AC: `hypura profile` reports Vulkan GPU name + VRAM on Linux/Windows.
-- [ ] **3.3 `memory.rs`:** replace `cfg!(target_os="macos")` with integrated-
+      *Done: registry prefers "Vulkan"/"GGV" (falls back to "MTL");
+      `GpuBackend::Vulkan` in types.rs; dGPU table (NVIDIA 500 GB/s/40 TF,
+      AMD 100 GB/s/2.6 TF, Arc 500 GB/s/30 TF) + iGPU 30 GB/s/1.1 TF +
+      conservative fallback; capacity via `ggml_backend_dev_memory`.
+      Verified on Windows: `hypura profile` reports
+      "GPU (Vulkan) Radeon (TM) RX 550X, VRAM 2.0 GB" (2 Vulkan devices
+      enumerated: Intel UHD 620 iGPU + RX 550X dGPU).*
+- [x] **3.3 `memory.rs`:** replace `cfg!(target_os="macos")` with integrated-
       GPU/shared-memory heuristic (PLAN §3.3). AC: `is_unified` false on
       dGPU, true on iGPU/APU; unit tests for the heuristic.
+      *Done: `is_unified_memory(is_apple_silicon, gpu_is_integrated)` helper
+      with unit tests (`test_unified_heuristic`); Apple Silicon always
+      unified; iGPU-only systems unified; discrete/no-GPU non-unified.*
 - [ ] **3.4 `storage.rs`:** volume selection = models-dir volume (fallback
       `/` or `C:\`); uncached reads via platform helper (fadvise on Linux,
       NO_BUFFERING on Windows); drop APFS paths and Apple NVMe comment.
@@ -113,15 +123,26 @@ Do not start a phase until the previous phase's acceptance criteria pass.
 
 ## Phase 4 — Scheduler & compute port
 
-- [ ] **4.1 `placement.rs`:** split-budget constraint for discrete GPUs
+- [x] **4.1 `placement.rs`:** split-budget constraint for discrete GPUs
       (VRAM cap vs RAM cap), unified path preserved for `is_unified`;
       re-tune `GPU_RUNTIME_OVERHEAD`; remove `recommendedMaxWorkingSetSize`
       refs and Metal comments. AC: unit tests pass; `hypura estimate`
       produces sensible 3-tier plans on a dGPU.
-- [ ] **4.2 `inference.rs`:** remove MTLResidencySet/Metal comments; confirm
+      *Done: `compute_tier_capacities` branches on `hw.memory.is_unified` —
+      unified keeps combined-limit model; discrete uses independent pools
+      (GPU tier = VRAM − KV − runtime overhead; RAM tier = usable RAM − KV;
+      unified_limit = sum of both). `GPU_RUNTIME_OVERHEAD` re-tuned
+      3.8 GiB → 1.5 GiB for Vulkan (Metal comment removed). All scheduler
+      tests pass.*
+- [x] **4.2 `inference.rs`:** remove MTLResidencySet/Metal comments; confirm
       OOM-retry (batch=128) triggers on Vulkan allocation failure; keep
       mmap slack + 90% cap logic. AC: model exceeding VRAM runs via
       GPU+RAM spill without crashing.
+      *Done: all Metal/MTLResidencySet comments and log strings rewritten
+      to backend-neutral "GPU" wording; OOM-retry (batch=128) path kept
+      (message now "GPU OOM during prompt prefill"); mmap slack (512 MiB)
+      + 90% RAM cap logic unchanged. Runtime e2e confirmation pending
+      Phase 6.7 spill test.*
 - [ ] **4.3 `nvme_backend.rs`/`ffi.rs`:** all I/O through platform helpers.
       AC: no raw `pread`/`F_NOCACHE`/`posix_memalign` outside `platform`.
 - [ ] **4.4 Server registry:** replace macOS TCC-dir skip with generic

@@ -2215,9 +2215,9 @@ pub fn build_override_patterns(
     n_gpu_layers: i32,
 ) -> (Vec<CString>, Vec<hypura_sys::llama_model_tensor_buft_override>) {
     // Streaming modes: only override tensors explicitly assigned to NVMe.
-    // Non-streamed tensors in the same layer stay on Metal.
-    // - ExpertStreaming: fused expert tensors on NVMe, attention/norms on Metal
-    // - DenseFfnStreaming: FFN (gate/up/down) on NVMe, attention/norms on Metal
+    // Non-streamed tensors in the same layer stay on the GPU.
+    // - ExpertStreaming: fused expert tensors on NVMe, attention/norms on GPU
+    // - DenseFfnStreaming: FFN (gate/up/down) on NVMe, attention/norms on GPU
     if matches!(
         plan.inference_mode,
         InferenceMode::ExpertStreaming | InferenceMode::DenseFfnStreaming

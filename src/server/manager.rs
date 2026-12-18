@@ -147,7 +147,7 @@ impl ModelManager {
         model_entry: &RegisteredModel,
         context_size: u32,
     ) -> anyhow::Result<(Arc<std::sync::Mutex<LoadedModel>>, String, GgufInfo)> {
-        // Drop current model first to reclaim Metal GPU memory
+        // Drop current model first to reclaim GPU memory
         self.active_model = None;
 
         tracing::info!(

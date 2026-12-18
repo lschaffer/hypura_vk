@@ -38,11 +38,18 @@ pub struct GpuProfile {
     /// TFLOPS for FP16 matmul
     pub fp16_tflops: f64,
     pub backend: GpuBackend,
+    /// True for integrated GPUs (iGPU) whose "VRAM" is a carve-out of system
+    /// RAM (Intel Xe/UHD, AMD APUs). Device memory then behaves like unified
+    /// memory: the GPU+RAM budget must stay combined. `false` for discrete
+    /// cards, where a split VRAM/RAM budget applies.
+    #[serde(default)]
+    pub is_integrated: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum GpuBackend {
     Metal,
+    Vulkan,
     Cuda,
     Rocm,
     None,

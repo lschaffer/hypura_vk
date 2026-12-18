@@ -387,8 +387,8 @@ impl LlamaContext {
 
     /// Create a context with explicit `n_ubatch` and `op_offload` control.
     /// Disabling `op_offload` and capping `n_ubatch` on partially GPU-offloaded models
-    /// avoids hundreds of CPU<->Metal graph splits and prevents staging CPU weights into
-    /// Metal command buffers under tight unified memory pressure.
+    /// avoids hundreds of CPU<->GPU graph splits and prevents staging CPU weights into
+    /// GPU command buffers under tight unified memory pressure.
     #[allow(clippy::too_many_arguments)]
     pub fn new_with_options(
         model: &LlamaModel,

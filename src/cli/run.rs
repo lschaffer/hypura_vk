@@ -233,7 +233,7 @@ fn print_placement_header(
     println!("{}", "─".repeat(48));
     if summary.total_gpu_bytes > 0 {
         println!(
-            "  GPU (Metal):  {} ({} layers, n_gpu_layers={})",
+            "  GPU:          {} ({} layers, n_gpu_layers={})",
             format_bytes(summary.total_gpu_bytes),
             summary.layers_on_gpu,
             n_gpu_layers
