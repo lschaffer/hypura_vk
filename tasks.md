@@ -124,7 +124,7 @@ Do not start a phase until the previous phase's acceptance criteria pass.
       NO_BUFFERING on Windows); drop APFS paths and Apple NVMe comment.
       AC: `hypura iobench` works on both OSes; no `F_NOCACHE`/APFS refs.
       *Done: benchmarks the volume holding the models dir (fallback
-      `~/.hypura`, then temp dir; longest-mount-prefix match, `\?\`-stripped
+      `~/.hypura`, then temp dir; longest-mount-prefix match, `\\?\`-stripped
       and case-insensitive on Windows); temp file lives in that dir (old
       `<mount>/tmp` path didn't exist on Windows); reads via `open_direct`
       (NO_BUFFERING / F_NOCACHE) + `POSIX_FADV_DONTNEED` on Linux; device
