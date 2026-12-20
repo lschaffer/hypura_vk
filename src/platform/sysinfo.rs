@@ -110,11 +110,73 @@ fn machine_model_impl() -> String {
     }
 }
 
-#[cfg(not(target_vendor = "apple"))]
+/// Linux: DMI product name ("Vendor Product"), e.g. "LENOVO 20KHCTO1WW".
+#[cfg(target_os = "linux")]
 fn machine_model_impl() -> String {
-    // No portable equivalent on Windows/Linux; return a sentinel and let the
-    // caller display the CPU brand instead.
+    let read = |f: &str| {
+        std::fs::read_to_string(format!("/sys/class/dmi/id/{f}"))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    };
+    join_vendor_product(&read("sys_vendor"), &read("product_name"))
+}
+
+/// Windows: SMBIOS manufacturer/product from
+/// `HKLM\HARDWARE\DESCRIPTION\System\BIOS`.
+#[cfg(windows)]
+fn machine_model_impl() -> String {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+    let key = wide(r"HARDWARE\DESCRIPTION\System\BIOS");
+    let read = |name: &str| -> String {
+        let value = wide(name);
+        let mut buf = [0u16; 256];
+        let mut size = std::mem::size_of_val(&buf) as u32;
+        let rc = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr() as *mut _,
+                &mut size,
+            )
+        };
+        if rc != 0 {
+            return String::new();
+        }
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..len]).trim().to_string()
+    };
+    join_vendor_product(&read("SystemManufacturer"), &read("SystemProductName"))
+}
+
+#[cfg(not(any(target_vendor = "apple", target_os = "linux", windows)))]
+fn machine_model_impl() -> String {
     "Unknown".to_string()
+}
+
+/// "Vendor Product", skipping OEM placeholder strings; "Unknown" if neither
+/// part is usable.
+#[cfg(any(target_os = "linux", windows))]
+fn join_vendor_product(vendor: &str, product: &str) -> String {
+    let usable = |s: &str| {
+        let l = s.to_ascii_lowercase();
+        !s.is_empty()
+            && !["to be filled", "system product name", "system manufacturer", "default string", "not applicable"]
+                .iter()
+                .any(|p| l.contains(p))
+    };
+    let parts: Vec<&str> = [vendor, product].into_iter().filter(|s| usable(s)).collect();
+    if parts.is_empty() {
+        "Unknown".to_string()
+    } else {
+        parts.join(" ")
+    }
 }
 
 #[cfg(test)]
@@ -130,6 +192,14 @@ mod tests {
         let _ = os_version();
         let _ = performance_cores();
         assert_eq!(efficiency_cores(), 0);
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn vendor_product_join() {
+        assert_eq!(join_vendor_product("LENOVO", "20KHCTO1WW"), "LENOVO 20KHCTO1WW");
+        assert_eq!(join_vendor_product("ASUS", "System Product Name"), "ASUS");
+        assert_eq!(join_vendor_product("To Be Filled By O.E.M.", ""), "Unknown");
     }
 
     #[test]

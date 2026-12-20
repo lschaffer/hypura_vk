@@ -1129,6 +1129,7 @@ mod tests {
     fn make_hw() -> HardwareProfile {
         use crate::profiler::types::*;
         HardwareProfile {
+            profile_version: crate::profiler::types::PROFILE_VERSION,
             timestamp: chrono::Utc::now(),
             system: SystemInfo {
                 os: "test".into(),
@@ -1334,6 +1335,7 @@ mod tests {
             nvme_peak_bw: 5_000_000_000,
         };
         let hw = HardwareProfile {
+            profile_version: crate::profiler::types::PROFILE_VERSION,
             timestamp: chrono::Utc::now(),
             system: crate::profiler::types::SystemInfo {
                 os: "macos".into(),

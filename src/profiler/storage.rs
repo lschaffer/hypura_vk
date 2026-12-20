@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::platform::aligned_buffer::{aligned_alloc, aligned_free};
@@ -10,65 +11,71 @@ const RANDOM_IOPS_READS: usize = 10_000;
 
 pub fn profile_storage() -> anyhow::Result<Vec<StorageProfile>> {
     let disks = sysinfo::Disks::new_with_refreshed_list();
-    let mut profiles = Vec::new();
 
-    // Candidate roots: the models-dir volume first, then the OS root.
-    let mut mounts: Vec<String> = Vec::new();
-    for disk in disks.list() {
-        let mount = disk.mount_point().to_string_lossy().to_string();
-        #[cfg(target_os = "windows")]
-        let is_root = mount.len() >= 2 && mount.as_bytes()[1] == b':';
-        #[cfg(not(target_os = "windows"))]
-        let is_root = mount == "/";
-        if is_root {
-            mounts.push(mount);
-        }
-    }
-    if mounts.is_empty() {
-        anyhow::bail!("No root volume found");
-    }
+    // Benchmark the volume that holds the models dir (that's where tensors
+    // stream from); fall back to the hypura profile dir, then the temp dir.
+    let bench_dir = bench_dir();
+    let disk = find_volume(&disks, &bench_dir)
+        .ok_or_else(|| anyhow::anyhow!("No volume found for {}", bench_dir.display()))?;
 
-    for mount in &mounts {
-        let disk = disks
-            .list()
-            .iter()
-            .find(|d| d.mount_point().to_string_lossy() == *mount);
-        let Some(disk) = disk else { continue };
+    let mount = disk.mount_point().to_string_lossy().to_string();
+    let device_path = disk.name().to_string_lossy().to_string();
+    let capacity_bytes = disk.total_space();
+    let free_bytes = disk.available_space();
+    let device_type = match disk.kind() {
+        sysinfo::DiskKind::SSD => StorageType::NvmePcie,
+        sysinfo::DiskKind::HDD => StorageType::Sata,
+        _ => StorageType::Unknown,
+    };
 
-        let device_path = disk.name().to_string_lossy().to_string();
-        let capacity_bytes = disk.total_space();
-        let free_bytes = disk.available_space();
+    tracing::info!("Benchmarking storage at {mount} (via {})...", bench_dir.display());
 
-        tracing::info!("Benchmarking storage at {mount}...");
+    let (sequential_read, random_read_iops) = benchmark_storage(&bench_dir, free_bytes)?;
 
-        let (sequential_read, random_read_iops) = match benchmark_storage(mount, free_bytes) {
-            Ok(result) => result,
-            Err(e) => {
-                tracing::warn!("Storage benchmark failed for {mount}: {e}");
-                continue;
-            }
-        };
-
-        profiles.push(StorageProfile {
-            device_path,
-            mount_point: mount.clone(),
-            device_type: StorageType::NvmePcie,
-            capacity_bytes,
-            free_bytes,
-            sequential_read,
-            random_read_iops,
-            pcie_gen: None,
-            wear_level: None,
-        });
-
-        break; // Only benchmark the first root volume
-    }
-
-    anyhow::ensure!(!profiles.is_empty(), "No storage devices found to benchmark");
-    Ok(profiles)
+    Ok(vec![StorageProfile {
+        device_path,
+        mount_point: mount,
+        device_type,
+        capacity_bytes,
+        free_bytes,
+        sequential_read,
+        random_read_iops,
+        pcie_gen: None,
+        wear_level: None,
+    }])
 }
 
-fn benchmark_storage(mount_point: &str, free_bytes: u64) -> anyhow::Result<(BandwidthCurve, u64)> {
+/// Writable directory on the volume we want to benchmark.
+fn bench_dir() -> PathBuf {
+    let models = crate::model::pull::detect_default_models_dir();
+    if models.is_dir() {
+        return models;
+    }
+    crate::profiler::profile_dir().unwrap_or_else(|_| std::env::temp_dir())
+}
+
+/// Disk whose mount point is the longest prefix of `dir`.
+fn find_volume<'a>(disks: &'a sysinfo::Disks, dir: &Path) -> Option<&'a sysinfo::Disk> {
+    let target = normalize_path(&std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()));
+    disks
+        .list()
+        .iter()
+        .filter(|d| target.starts_with(&normalize_path(d.mount_point())))
+        .max_by_key(|d| d.mount_point().as_os_str().len())
+}
+
+/// Comparable path string: strips the Windows `\\?\` verbatim prefix and
+/// lowercases (Windows paths are case-insensitive).
+fn normalize_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if cfg!(windows) {
+        s.trim_start_matches(r"\\?\").to_lowercase()
+    } else {
+        s.into_owned()
+    }
+}
+
+fn benchmark_storage(dir: &Path, free_bytes: u64) -> anyhow::Result<(BandwidthCurve, u64)> {
     // Size temp file: 1 GiB if space allows, 256 MiB otherwise
     let file_size: usize = if free_bytes > 5 * (1 << 30) {
         1 << 30 // 1 GiB
@@ -76,9 +83,7 @@ fn benchmark_storage(mount_point: &str, free_bytes: u64) -> anyhow::Result<(Band
         256 << 20 // 256 MiB
     };
 
-    // Create temp file with data
-    let temp_dir = std::path::PathBuf::from(mount_point).join("tmp");
-    let temp_path = temp_dir.join(".hypura_bench_tmp");
+    let temp_path = dir.join(".hypura_bench_tmp");
 
     // Write test data
     {
@@ -102,8 +107,20 @@ fn benchmark_storage(mount_point: &str, free_bytes: u64) -> anyhow::Result<(Band
     result
 }
 
+/// Open for cache-bypassing reads: `FILE_FLAG_NO_BUFFERING` on Windows,
+/// `F_NOCACHE` on macOS; on Linux the file's pages are evicted with
+/// `POSIX_FADV_DONTNEED` (advisory) so reads hit the device.
+fn open_bench_file(path: &Path, file_size: usize) -> anyhow::Result<crate::platform::FileHandle> {
+    let file = crate::platform::open_direct(path)?;
+    #[cfg(unix)]
+    crate::platform::drop_cache_range(file, 0, file_size);
+    #[cfg(not(unix))]
+    let _ = file_size;
+    Ok(file)
+}
+
 fn benchmark_sequential(
-    path: &std::path::Path,
+    path: &Path,
     file_size: usize,
 ) -> anyhow::Result<BandwidthCurve> {
     let mut points = Vec::new();
@@ -117,7 +134,7 @@ fn benchmark_sequential(
         let mut trial_bandwidths = Vec::with_capacity(SEQUENTIAL_PASSES);
 
         for _ in 0..SEQUENTIAL_PASSES {
-            let file = crate::platform::open_uncached(path)?;
+            let file = open_bench_file(path, file_size)?;
             let buf = unsafe { aligned_alloc(block_size, 4096)? };
             let mut total_read: usize = 0;
 
@@ -156,10 +173,10 @@ fn benchmark_sequential(
 }
 
 fn benchmark_random_4k(
-    path: &std::path::Path,
+    path: &Path,
     file_size: usize,
 ) -> anyhow::Result<u64> {
-    let file = crate::platform::open_uncached(path)?;
+    let file = open_bench_file(path, file_size)?;
     let buf = unsafe { aligned_alloc(4096, 4096)? };
     let max_offset = (file_size / 4096) as u64;
 

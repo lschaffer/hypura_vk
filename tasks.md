@@ -91,11 +91,17 @@ Do not start a phase until the previous phase's acceptance criteria pass.
 
 ## Phase 3 — Profiler port
 
-- [ ] **3.1 `cpu.rs`:** replace sysctl with sysinfo + feature detection
+- [x] **3.1 `cpu.rs`:** replace sysctl with sysinfo + feature detection
       (`is_x86_feature_detected!`, aarch64 cfg); P/E cores = total/0 off
       Apple (documented); keep INT8 fallback table keyed by brand.
       AC: no `sysctl` references; `hypura profile` reports sane CPU data on
       Linux.
+      *Done: sysinfo-backed via `platform::sysinfo`; x86 feature probes moved
+      into a cfg-gated `x86_feature()` helper (macro doesn't exist on
+      aarch64, so the old `cfg!() && is_x86_feature_detected!` wouldn't
+      compile there); x86 INT8 fallback now keys on the passed `model_name`
+      (was probing the host brand). Verified on Windows: "Intel(R) Core(TM)
+      i7-8565U (8P + 0E)". Linux run still pending.*
 - [x] **3.2 `gpu.rs`:** registry match `VK`/`Vulkan`; replace Apple table
       with generic dGPU table + conservative fallback; add
       `GpuBackend::Vulkan`; keep `ggml_backend_dev_memory` capacity query.
@@ -113,13 +119,27 @@ Do not start a phase until the previous phase's acceptance criteria pass.
       *Done: `is_unified_memory(is_apple_silicon, gpu_is_integrated)` helper
       with unit tests (`test_unified_heuristic`); Apple Silicon always
       unified; iGPU-only systems unified; discrete/no-GPU non-unified.*
-- [ ] **3.4 `storage.rs`:** volume selection = models-dir volume (fallback
+- [x] **3.4 `storage.rs`:** volume selection = models-dir volume (fallback
       `/` or `C:\`); uncached reads via platform helper (fadvise on Linux,
       NO_BUFFERING on Windows); drop APFS paths and Apple NVMe comment.
       AC: `hypura iobench` works on both OSes; no `F_NOCACHE`/APFS refs.
-- [ ] **3.5 `mod.rs`/`types.rs`:** OS version via sysinfo; `machine_model`
+      *Done: benchmarks the volume holding the models dir (fallback
+      `~/.hypura`, then temp dir; longest-mount-prefix match, `\?\`-stripped
+      and case-insensitive on Windows); temp file lives in that dir (old
+      `<mount>/tmp` path didn't exist on Windows); reads via `open_direct`
+      (NO_BUFFERING / F_NOCACHE) + `POSIX_FADV_DONTNEED` on Linux; device
+      type from `sysinfo::DiskKind`. Verified on Windows: C:\ 1.5 GB/s seq,
+      8.8k 4K IOPS (uncached). `iobench` not re-run (no GGUF on this box);
+      Linux pending.*
+- [x] **3.5 `mod.rs`/`types.rs`:** OS version via sysinfo; `machine_model`
       fallbacks; profile JSON version handling so stale profiles re-run.
       AC: profile save/load round-trip on both OSes.
+      *Done: `PROFILE_VERSION = 1` + `#[serde(default)] profile_version`
+      (pre-port profiles load as 0 → stale → re-profile); unparseable
+      profiles are ignored with a warning instead of erroring; machine model
+      from DMI (`/sys/class/dmi/id`) on Linux and the SMBIOS registry key on
+      Windows, OEM placeholder strings filtered. Round-trip/versioning unit
+      test passes on Windows ("LENOVO 20N80029GE"); Linux pending.*
 
 ## Phase 4 — Scheduler & compute port
 

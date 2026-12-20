@@ -2313,6 +2313,7 @@ mod tests {
         use chrono::Utc;
 
         let hw = HardwareProfile {
+            profile_version: crate::profiler::types::PROFILE_VERSION,
             timestamp: Utc::now(),
             system: SystemInfo {
                 os: "macos".into(),
@@ -2488,6 +2489,7 @@ mod tests {
         use chrono::Utc;
 
         let hw = HardwareProfile {
+            profile_version: crate::profiler::types::PROFILE_VERSION,
             timestamp: Utc::now(),
             system: SystemInfo {
                 os: "macos".into(),

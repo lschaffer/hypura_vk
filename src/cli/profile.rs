@@ -12,7 +12,7 @@ pub fn run(force: bool) -> anyhow::Result<()> {
                 println!("Profile is up to date. Use --force to re-profile.");
                 return Ok(());
             }
-            println!("Profile is stale (>30 days). Re-profiling...");
+            println!("Profile is stale (>30 days old or from an older hypura). Re-profiling...");
         }
     }
 

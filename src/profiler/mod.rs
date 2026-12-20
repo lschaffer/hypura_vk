@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use chrono::Utc;
 
-use crate::profiler::types::{HardwareProfile, SystemInfo};
+use crate::profiler::types::{HardwareProfile, SystemInfo, PROFILE_VERSION};
 
 /// Run the full hardware profiling suite.
 pub fn run_full_profile() -> anyhow::Result<HardwareProfile> {
@@ -35,6 +35,7 @@ pub fn run_full_profile() -> anyhow::Result<HardwareProfile> {
     };
 
     Ok(HardwareProfile {
+        profile_version: PROFILE_VERSION,
         timestamp: Utc::now(),
         system,
         memory: memory_profile,
@@ -62,19 +63,30 @@ pub fn save_profile(profile: &HardwareProfile) -> anyhow::Result<PathBuf> {
     Ok(path)
 }
 
-/// Load a cached hardware profile, if one exists.
+/// Load a cached hardware profile, if one exists. A profile that no longer
+/// parses (schema from an older build) is treated as absent so callers
+/// re-profile instead of failing.
 pub fn load_cached_profile() -> anyhow::Result<Option<HardwareProfile>> {
     let path = dirs_path().join("hardware_profile.json");
     if !path.exists() {
         return Ok(None);
     }
     let json = std::fs::read_to_string(&path)?;
-    let profile: HardwareProfile = serde_json::from_str(&json)?;
-    Ok(Some(profile))
+    match serde_json::from_str::<HardwareProfile>(&json) {
+        Ok(profile) => Ok(Some(profile)),
+        Err(e) => {
+            tracing::warn!("Ignoring unreadable hardware profile {}: {e}", path.display());
+            Ok(None)
+        }
+    }
 }
 
-/// Returns true if the profile is older than 30 days.
+/// Returns true if the profile is older than 30 days or was written by a
+/// profiler with a different [`PROFILE_VERSION`].
 pub fn is_profile_stale(profile: &HardwareProfile) -> bool {
+    if profile.profile_version != PROFILE_VERSION {
+        return true;
+    }
     let age = Utc::now() - profile.timestamp;
     age.num_days() > 30
 }
@@ -96,4 +108,52 @@ fn dirs_path() -> PathBuf {
 
 fn os_version() -> String {
     crate::platform::sysinfo::os_version()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_profile_round_trip_and_versioning() {
+        let p = HardwareProfile {
+            profile_version: PROFILE_VERSION,
+            timestamp: Utc::now(),
+            system: SystemInfo {
+                os: "test".into(),
+                arch: "x86_64".into(),
+                machine_model: "Unknown".into(),
+                total_cores: 8,
+            },
+            memory: types::MemoryProfile {
+                total_bytes: 16 << 30,
+                available_bytes: 8 << 30,
+                bandwidth_bytes_per_sec: 20_000_000_000,
+                is_unified: false,
+            },
+            gpu: None,
+            storage: vec![],
+            cpu: types::CpuProfile {
+                model_name: "Test CPU".into(),
+                cores_performance: 8,
+                cores_efficiency: 0,
+                has_amx: false,
+                has_neon: false,
+                has_avx512: false,
+                has_avx2: true,
+                int8_gflops: 3.0,
+            },
+        };
+        let json = serde_json::to_string(&p).unwrap();
+        let back: HardwareProfile = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.profile_version, PROFILE_VERSION);
+        assert!(!is_profile_stale(&back));
+
+        // Pre-port profiles have no version field -> version 0 -> stale.
+        let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        v.as_object_mut().unwrap().remove("profile_version");
+        let old: HardwareProfile = serde_json::from_value(v).unwrap();
+        assert_eq!(old.profile_version, 0);
+        assert!(is_profile_stale(&old));
+    }
 }

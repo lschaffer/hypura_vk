@@ -1,8 +1,19 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+/// Bump whenever profiler semantics change in a way that invalidates cached
+/// profiles (new fields, different measurement method). Profiles saved with
+/// another version are treated as stale and re-run.
+///
+/// - 0: pre-port (macOS/Metal) profiles, which have no version field
+/// - 1: Windows/Linux port (Vulkan backend, split-budget memory, models-dir
+///      volume benchmarked with uncached reads)
+pub const PROFILE_VERSION: u32 = 1;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HardwareProfile {
+    #[serde(default)]
+    pub profile_version: u32,
     pub timestamp: DateTime<Utc>,
     pub system: SystemInfo,
     pub memory: MemoryProfile,
@@ -25,7 +36,7 @@ pub struct MemoryProfile {
     pub available_bytes: u64,
     /// Measured via memcpy benchmark (bytes/sec)
     pub bandwidth_bytes_per_sec: u64,
-    /// On Apple Silicon, unified memory is shared with GPU
+    /// GPU shares system RAM (Apple Silicon, iGPU/APU); false for discrete GPUs
     pub is_unified: bool,
 }
 

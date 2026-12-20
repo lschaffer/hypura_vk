@@ -4,6 +4,8 @@ use crate::platform::sysinfo as plat;
 pub fn profile_cpu() -> anyhow::Result<CpuProfile> {
     let model_name = plat::cpu_model_name();
 
+    // P/E split is Apple-only; elsewhere all cores count as "performance"
+    // and cores_efficiency is 0.
     let total_cores = plat::total_logical_cores();
     let cores_performance = plat::performance_cores().unwrap_or(total_cores);
     let cores_efficiency = plat::efficiency_cores();
@@ -18,10 +20,28 @@ pub fn profile_cpu() -> anyhow::Result<CpuProfile> {
         cores_efficiency,
         has_amx: is_apple_silicon,
         has_neon: cfg!(target_arch = "aarch64"),
-        has_avx512: cfg!(target_arch = "x86_64") && std::arch::is_x86_feature_detected!("avx512f"),
-        has_avx2: cfg!(target_arch = "x86_64") && std::arch::is_x86_feature_detected!("avx2"),
+        has_avx512: x86_feature("avx512f"),
+        has_avx2: x86_feature("avx2"),
         int8_gflops,
     })
+}
+
+/// Runtime x86 feature probe; always false on non-x86 targets (the
+/// `is_x86_feature_detected!` macro does not exist there).
+fn x86_feature(name: &str) -> bool {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        match name {
+            "avx512f" => std::arch::is_x86_feature_detected!("avx512f"),
+            "avx2" => std::arch::is_x86_feature_detected!("avx2"),
+            _ => false,
+        }
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        let _ = name;
+        false
+    }
 }
 
 fn estimate_int8_gflops(model_name: &str) -> f64 {
@@ -56,10 +76,11 @@ fn estimate_int8_gflops(model_name: &str) -> f64 {
     }
 
     // x86 fallback: rough per-core INT8 throughput heuristic keyed on brand.
-    if plat::cpu_brand_contains(&["AMD", "Ryzen", "EPYC"]) {
+    let has_any = |patterns: &[&str]| patterns.iter().any(|p| model_name.contains(p));
+    if has_any(&["AMD", "Ryzen", "EPYC"]) {
         return 4.0;
     }
-    if plat::cpu_brand_contains(&["Intel", "Core", "Xeon"]) {
+    if has_any(&["Intel", "Core", "Xeon"]) {
         return 3.0;
     }
 
@@ -80,8 +101,9 @@ mod tests {
 
     #[test]
     fn test_estimate_x86() {
-        assert!(estimate_int8_gflops("AMD Ryzen 9 7950X") >= 2.0);
-        assert!(estimate_int8_gflops("Intel Core Ultra 9") >= 2.0);
+        assert_eq!(estimate_int8_gflops("AMD Ryzen 9 7950X"), 4.0);
+        assert_eq!(estimate_int8_gflops("Intel(R) Core(TM) i7-8550U"), 3.0);
+        assert_eq!(estimate_int8_gflops("Mystery RISC-V"), 2.0);
     }
 
     #[test]
