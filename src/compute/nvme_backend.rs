@@ -52,7 +52,7 @@ struct IoPoolTask {
     completion: Arc<IoCompletion>,
 }
 
-// SAFETY: base pointer is a stable posix_memalign allocation shared via IoPool protocol.
+// SAFETY: base pointer is a stable `platform::anon_alloc` allocation shared via IoPool protocol.
 // Workers write to non-overlapping regions guaranteed by LoadUnit decomposition.
 unsafe impl Send for IoPoolTask {}
 
@@ -239,7 +239,7 @@ pub enum TraceEvent {
     LayerStall { layer: u32, wait_ms: f64 },
     /// I/O pool completed loading a layer.
     LoadComplete { layer: u32, bytes: u64, io_ms: f64 },
-    /// Layer pages released via MADV_FREE.
+    /// Layer pages released via `platform::advise_reclaimable`.
     Released(u32),
     /// ctx.decode completed for one token.
     DecodeComplete { decode_ms: f64 },
@@ -992,7 +992,7 @@ impl PrefetchState {
                             layout.expert_stride,
                             layout.expert_file_offset(eid),
                         ));
-                        // MADV_FREE evicted expert's pages on cache eviction
+                        // Release evicted expert's pages on cache eviction
                         if let Some((ev_l, ev_e, ev_t)) =
                             cache.mark_loaded(layer_idx, eid, tensor_type)
                         {

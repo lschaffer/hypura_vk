@@ -35,7 +35,6 @@ pub struct ReadResult {
 /// Consumer receives completed reads via an mpsc channel.
 ///
 /// Platform notes:
-/// - macOS: file opened with `F_NOCACHE`.
 /// - Linux: pages evicted after each read via `posix_fadvise(DONTNEED)`.
 /// - Windows: opened with `FILE_FLAG_NO_BUFFERING` (reads page-aligned).
 pub struct NvmePrefetcher {

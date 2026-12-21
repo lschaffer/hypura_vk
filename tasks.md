@@ -164,11 +164,24 @@ Do not start a phase until the previous phase's acceptance criteria pass.
       (message now "GPU OOM during prompt prefill"); mmap slack (512 MiB)
       + 90% RAM cap logic unchanged. Runtime e2e confirmation pending
       Phase 6.7 spill test.*
-- [ ] **4.3 `nvme_backend.rs`/`ffi.rs`:** all I/O through platform helpers.
+- [x] **4.3 `nvme_backend.rs`/`ffi.rs`:** all I/O through platform helpers.
       AC: no raw `pread`/`F_NOCACHE`/`posix_memalign` outside `platform`.
-- [ ] **4.4 Server registry:** replace macOS TCC-dir skip with generic
+      *Done: IoPool workers read via `platform::read_at` on
+      `platform::open_uncached` handles; buffers via `platform::anon_alloc`,
+      page release via `platform::advise_reclaimable`; `ffi.rs` does no I/O.
+      Zero `libc::` uses outside `platform/`. Stale `posix_memalign` /
+      `F_NOCACHE` / `MADV_FREE` comments in nvme_backend, inference,
+      neuron_cache, expert_layout, aligned_buffer, async_reader rewritten
+      to name the platform helpers.*
+- [x] **4.4 Server registry:** replace macOS TCC-dir skip with generic
       hidden-dir skip. AC: `hypura list` finds models in models-dir on
       Linux/Windows.
+      *Done: TCC name list (Music/Pictures/Documents/Downloads/Library/…)
+      replaced by `is_hidden_dir()` — dot-prefixed dirs everywhere, plus
+      HIDDEN/SYSTEM attributes on Windows (`$RECYCLE.BIN`, `AppData`,
+      `System Volume Information`); macOS `~/Library` cwd guard dropped.
+      Unit test `test_scan_skips_hidden_dirs` passes on Windows. `hypura
+      list` e2e pending a GGUF on this box (Phase 6.5).*
 
 ## Phase 5 — macOS removal sweep
 

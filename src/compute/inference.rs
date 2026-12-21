@@ -1875,7 +1875,7 @@ pub fn generate_with_nvme_scheduling(
             .store(keep_resident, std::sync::atomic::Ordering::Relaxed);
     }
 
-    // Start multi-threaded I/O pool (opens per-worker F_NOCACHE fds)
+    // Start multi-threaded I/O pool (opens per-worker uncached handles)
     let num_io_workers = (num_performance_cores() as usize / 2).clamp(2, 4);
     prefetch_state.start_io_pool(num_io_workers)?;
 
@@ -2016,7 +2016,7 @@ pub fn generate_with_nvme_scheduling(
     if keep_resident && !any_streaming {
         // Keep-resident mode: disable the eval callback immediately. Layer data
         // is provided by llama.cpp's own mmap mechanism (use_mmap=true) — our
-        // buffer's posix_memalign pages are overlaid with mmap file pages during
+        // buffer's anonymous pages are overlaid with mmap file pages during
         // model loading. Calling pread would REPLACE these efficient file-backed
         // pages with anonymous pages, increasing memory pressure.
         //

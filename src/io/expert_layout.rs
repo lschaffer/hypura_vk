@@ -4,7 +4,7 @@
 ///
 /// Each expert occupies a contiguous stride of `expert_stride` bytes starting
 /// at `file_offset + expert_id * expert_stride` in the GGUF file, and at
-/// `buffer_offset + expert_id * expert_stride` in the posix_memalign buffer.
+/// `buffer_offset + expert_id * expert_stride` in the anonymous-mapped buffer.
 #[derive(Debug, Clone)]
 pub struct ExpertLayout {
     pub tensor_name: String,
@@ -14,7 +14,7 @@ pub struct ExpertLayout {
     pub expert_stride: usize,
     /// Absolute byte offset of the fused tensor in the GGUF file
     pub file_offset: u64,
-    /// Offset of the fused tensor within the posix_memalign buffer
+    /// Offset of the fused tensor within the anonymous-mapped buffer
     pub buffer_offset: usize,
     /// Total size of the fused tensor (all experts)
     pub total_size: usize,

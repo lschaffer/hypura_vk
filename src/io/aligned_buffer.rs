@@ -2,7 +2,7 @@ use std::ops::{Deref, DerefMut};
 
 use crate::platform::aligned_buffer::{aligned_alloc, aligned_free};
 
-/// Page-aligned buffer for direct I/O (F_NOCACHE / FILE_FLAG_NO_BUFFERING).
+/// Page-aligned buffer for direct I/O (`platform::open_direct`).
 /// Allocated via the platform layer (`posix_memalign` on Unix,
 /// `_aligned_malloc` on Windows), freed on drop.
 pub struct AlignedBuffer {

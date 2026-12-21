@@ -6,9 +6,10 @@ use crate::io::expert_layout::ExpertTensorType;
 type CacheKey = (u32, u32, ExpertTensorType);
 
 /// LRU cache tracking which expert slices are currently loaded in the
-/// posix_memalign buffer. Expert slices live at fixed positions in the buffer —
+/// anonymous-mapped buffer. Expert slices live at fixed positions in the buffer —
 /// this cache does NOT allocate separate memory. It only tracks which positions
-/// contain valid data (loaded via pread) vs stale data (released via MADV_FREE).
+/// contain valid data (loaded via `platform::read_at`) vs stale data (released via
+/// `platform::advise_reclaimable`).
 ///
 /// When a cache entry is evicted, the corresponding buffer region is released.
 /// When a cache hit occurs, no I/O is needed — the data is already in place.
@@ -56,7 +57,7 @@ impl NeuronCache {
     }
 
     /// Mark an expert slice as loaded. Evicts LRU entry if at capacity.
-    /// Returns the evicted key if one was removed (caller should MADV_FREE it).
+    /// Returns the evicted key if one was removed (caller should release its pages).
     pub fn mark_loaded(
         &mut self,
         layer: u32,

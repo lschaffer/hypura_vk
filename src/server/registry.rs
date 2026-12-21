@@ -107,9 +107,7 @@ impl ModelRegistry {
                 std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE"))
             {
                 let home_path = PathBuf::from(home);
-                cwd == home_path
-                    || is_root
-                    || (!cfg!(windows) && cwd.starts_with(home_path.join("Library")))
+                cwd == home_path || is_root
             } else {
                 is_root
             };
@@ -189,23 +187,8 @@ impl ModelRegistry {
                         }
                     }
                 }
-            } else if path.is_dir() && depth < max_depth {
-                let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-                // Skip hidden directories and macOS TCC-protected directories to prevent permission popups
-                let is_protected_or_hidden = name.starts_with('.')
-                    || name.eq_ignore_ascii_case("Music")
-                    || name.eq_ignore_ascii_case("Pictures")
-                    || name.eq_ignore_ascii_case("Movies")
-                    || name.eq_ignore_ascii_case("Library")
-                    || name.eq_ignore_ascii_case("Desktop")
-                    || name.eq_ignore_ascii_case("Documents")
-                    || name.eq_ignore_ascii_case("Downloads")
-                    || name.ends_with(".photoslibrary")
-                    || name.eq_ignore_ascii_case(".Trash");
-
-                if !is_protected_or_hidden {
-                    self.scan_directory_recursive(root_dir, &path, source_label, depth + 1, max_depth);
-                }
+            } else if path.is_dir() && depth < max_depth && !is_hidden_dir(&entry) {
+                self.scan_directory_recursive(root_dir, &path, source_label, depth + 1, max_depth);
             }
         }
     }
@@ -438,6 +421,25 @@ fn collect_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Hidden directories are skipped when scanning for models: dot-prefixed names
+/// everywhere, plus HIDDEN/SYSTEM-attributed dirs on Windows (`$RECYCLE.BIN`,
+/// `System Volume Information`, `AppData`).
+fn is_hidden_dir(entry: &fs::DirEntry) -> bool {
+    if entry.file_name().to_string_lossy().starts_with('.') {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+        const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+        if let Ok(meta) = entry.metadata() {
+            return meta.file_attributes() & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) != 0;
+        }
+    }
+    false
+}
+
 /// Check if a GGUF filename stem is a non-first shard (e.g. `*-00002-of-00004`).
 pub fn is_non_first_shard(stem: &str) -> bool {
     if let Some(pos) = stem.find("-of-") {
@@ -507,5 +509,36 @@ mod tests {
         assert!(is_non_first_shard("model-00003-of-00004"));
         assert!(is_non_first_shard("model-00004-of-00004"));
         assert!(!is_non_first_shard("single-model"));
+    }
+
+    #[test]
+    fn test_scan_skips_hidden_dirs() {
+        let root = tempfile::tempdir().unwrap();
+        for dir in ["visible", ".hidden", "Documents", "Downloads"] {
+            fs::create_dir(root.path().join(dir)).unwrap();
+        }
+        let find = |dir: &str| {
+            fs::read_dir(root.path())
+                .unwrap()
+                .flatten()
+                .find(|e| e.file_name() == dir)
+                .unwrap()
+        };
+        assert!(is_hidden_dir(&find(".hidden")));
+        // Former macOS TCC skips are ordinary dirs now.
+        assert!(!is_hidden_dir(&find("visible")));
+        assert!(!is_hidden_dir(&find("Documents")));
+        assert!(!is_hidden_dir(&find("Downloads")));
+
+        #[cfg(windows)]
+        {
+            let status = std::process::Command::new("attrib")
+                .arg("+h")
+                .arg(root.path().join("visible"))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert!(is_hidden_dir(&find("visible")));
+        }
     }
 }
