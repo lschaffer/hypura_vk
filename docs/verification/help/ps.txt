@@ -1,0 +1,8 @@
+List currently running and active loaded models
+
+Usage: hypura.exe ps [OPTIONS]
+
+Options:
+      --host <HOST>  Host of the running Hypura server [default: 127.0.0.1]
+      --port <PORT>  Port of the running Hypura server [default: 6000]
+  -h, --help         Print help

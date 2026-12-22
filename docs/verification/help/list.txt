@@ -1,0 +1,8 @@
+List all available local and Ollama models
+
+Usage: hypura.exe list [OPTIONS]
+
+Options:
+      --models-dir <MODELS_DIR>        Custom models directory to scan
+      --ollama-models <OLLAMA_MODELS>  Ollama models directory (default: ~/.ollama/models)
+  -h, --help                           Print help

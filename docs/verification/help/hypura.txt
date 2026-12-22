@@ -1,0 +1,22 @@
+Storage-tier-aware LLM inference scheduler
+
+Usage: hypura.exe <COMMAND>
+
+Commands:
+  profile   Run hardware profiler and save results
+  estimate  Show performance estimate for a model without loading it
+  list      List all available local and Ollama models
+  pull      Pull a model from Hugging Face or registry into the models directory
+  rm        Remove/delete a model and free disk space
+  ps        List currently running and active loaded models
+  run       Load model with tiered scheduling and run inference
+  serve     Start Ollama-compatible API server
+  bench     Benchmark tok/s: Hypura scheduling vs naive mmap
+  inspect   Print model metadata, tensor list, and placement plan
+  iobench   Low-level NVMe I/O microbenchmark (diagnostic)
+  optimize  (MoE only) Reorganize expert layout on disk for sequential access
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version

@@ -1,0 +1,7 @@
+Run hardware profiler and save results
+
+Usage: hypura.exe profile [OPTIONS]
+
+Options:
+      --force  Force re-profiling even if a recent profile exists
+  -h, --help   Print help

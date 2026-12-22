@@ -31,10 +31,16 @@ Do not start a phase until the previous phase's acceptance criteria pass.
       symbols `ffi.rs` and `hypura_buft.c` rely on.
       AC: symbol list in `docs/verification/FFI_SYMBOLS.md`; any API drift
       from the pinned rev documented.
-- [ ] **0.5 Capture behavior baseline:** save `--help` for all 11
+- [x] **0.5 Capture behavior baseline:** save `--help` for all 11
       subcommands, endpoint list, sample JSON (`/api/tags`, `/api/version`,
       `/v1/models`), and `hardware_profile.json` schema to
       `docs/verification/BASELINE.md`. AC: file exists and is committed.
+      *Done: `docs/verification/BASELINE.md` + `help/*.txt` (12 subcommands,
+      not 11). Captured from the ported Windows build — `main.rs`,
+      `routes.rs`, `ollama_types.rs`, `openai_types.rs` are byte-identical to
+      `pre-vulkan-port`, so CLI/API contract equals the baseline. Includes
+      endpoint table, sample + error JSON, profile schema and the intentional
+      schema deltas (profile_version, is_integrated, backend variant).*
 
 ## Phase 1 — Platform abstraction layer (no Metal changes yet)
 

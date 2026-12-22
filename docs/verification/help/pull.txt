@@ -1,0 +1,11 @@
+Pull a model from Hugging Face or registry into the models directory
+
+Usage: hypura.exe pull [OPTIONS] <MODEL>
+
+Arguments:
+  <MODEL>  Model name, tag, or Hugging Face repo (e.g. gemma-4:26b, qwen3.8:27b, owner/repo:quant)
+
+Options:
+      --models-dir <MODELS_DIR>  Target models directory (defaults to configured models directory or /Volumes/RealtekData/models)
+      --force                    Overwrite existing file if it already exists
+  -h, --help                     Print help

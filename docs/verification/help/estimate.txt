@@ -1,0 +1,10 @@
+Show performance estimate for a model without loading it
+
+Usage: hypura.exe estimate [OPTIONS] <MODEL>
+
+Arguments:
+  <MODEL>  Path to model file or HuggingFace model ID
+
+Options:
+  -c, --context <CONTEXT>  Maximum context length to estimate placement and KV cache for [default: 8192] [aliases: --ctx-size]
+  -h, --help               Print help

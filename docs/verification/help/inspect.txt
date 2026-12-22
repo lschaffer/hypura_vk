@@ -1,0 +1,10 @@
+Print model metadata, tensor list, and placement plan
+
+Usage: hypura.exe inspect [OPTIONS] <MODEL>
+
+Arguments:
+  <MODEL>  Path to model file
+
+Options:
+      --tensors  Show individual tensor details
+  -h, --help     Print help

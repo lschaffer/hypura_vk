@@ -1,0 +1,17 @@
+Start Ollama-compatible API server
+
+Usage: hypura.exe serve [OPTIONS] [MODEL]
+
+Arguments:
+  [MODEL]  Optional initial model to pre-load (dynamic on-demand if omitted)
+
+Options:
+  -m, --model <MODEL_FLAG>             Optional initial model name or path via flag
+      --host <HOST>                    Host to bind to [default: 127.0.0.1]
+  -p, --port <PORT>                    Port to bind to [default: 8080]
+  -c, --context <CONTEXT>              Default context length (can be overridden per request via num_ctx) [default: 4096] [aliases: --ctx-size]
+      --models-dir <MODELS_DIR>        Custom models directory to scan
+      --ollama-models <OLLAMA_MODELS>  Ollama models directory (default: ~/.ollama/models)
+      --idle-timeout <IDLE_TIMEOUT>    Idle timeout in seconds before unloading model to free unified memory (0 to disable) [default: 0]
+      --kv-quant <KV_QUANT>            KV cache quantization type: f16, q8_0, or q4_0 (auto-selected by context size if omitted)
+  -h, --help                           Print help

@@ -1,0 +1,14 @@
+Benchmark tok/s: Hypura scheduling vs naive mmap
+
+Usage: hypura.exe bench [OPTIONS] <MODEL>
+
+Arguments:
+  <MODEL>  Path to model file
+
+Options:
+      --baseline                 Also benchmark with naive mmap for comparison
+      --context <CONTEXT>        Maximum context length [default: 2048]
+      --max-tokens <MAX_TOKENS>  Tokens to generate per run [default: 128]
+      --prompt <PROMPT>          Prompt text
+      --force                    Force unsafe operations (e.g. baseline with model larger than RAM)
+  -h, --help                     Print help

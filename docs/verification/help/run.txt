@@ -1,0 +1,13 @@
+Load model with tiered scheduling and run inference
+
+Usage: hypura.exe run [OPTIONS] <MODEL>
+
+Arguments:
+  <MODEL>  Path to model file
+
+Options:
+  -c, --context <CONTEXT>        Maximum context length [default: 4096] [aliases: --ctx-size]
+      --prompt <PROMPT>          Single prompt (non-interactive mode)
+      --interactive              Interactive chat mode
+      --max-tokens <MAX_TOKENS>  Maximum tokens to generate [default: 512]
+  -h, --help                     Print help

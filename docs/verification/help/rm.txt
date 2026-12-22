@@ -1,0 +1,10 @@
+Remove/delete a model and free disk space
+
+Usage: hypura.exe rm [OPTIONS] <MODEL>
+
+Arguments:
+  <MODEL>  Model name, tag, or file path to remove
+
+Options:
+      --models-dir <MODELS_DIR>  Target models directory
+  -h, --help                     Print help

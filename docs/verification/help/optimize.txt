@@ -1,0 +1,9 @@
+(MoE only) Reorganize expert layout on disk for sequential access
+
+Usage: hypura.exe optimize <MODEL>
+
+Arguments:
+  <MODEL>  Path to model file
+
+Options:
+  -h, --help  Print help

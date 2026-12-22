@@ -1,0 +1,10 @@
+Low-level NVMe I/O microbenchmark (diagnostic)
+
+Usage: hypura.exe iobench [OPTIONS] <MODEL>
+
+Arguments:
+  <MODEL>  Path to a GGUF model file
+
+Options:
+      --read-gb <READ_GB>  Amount of data to read in each test (GiB) [default: 1.0]
+  -h, --help               Print help
