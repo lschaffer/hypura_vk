@@ -106,6 +106,11 @@ impl NeuronCache {
         self.entries.len()
     }
 
+    /// True when no entries are loaded.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Cache hit rate as a fraction [0.0, 1.0].
     pub fn hit_rate(&self) -> f64 {
         let total = self.hits + self.misses;

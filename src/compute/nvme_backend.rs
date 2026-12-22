@@ -12,6 +12,9 @@ use crate::model::gguf::GgufFile;
 use crate::model::tensor_role::TensorRole;
 use crate::scheduler::types::*;
 
+/// Resident dense-FFN buffer: (base, size, resident layer set, tensor → offset).
+pub type ResidentFfn = (*mut u8, usize, std::collections::HashSet<u32>, HashMap<String, usize>);
+
 /// Metadata about a tensor in our custom buffer.
 #[derive(Debug, Clone)]
 pub struct TensorLocation {
@@ -424,7 +427,7 @@ impl PrefetchState {
                         .unwrap()
                         .as_ref()
                         .map_or(1, |p| p.num_workers().max(1));
-                    let chunk_size = (regions.len() + num_workers - 1) / num_workers;
+                    let chunk_size = regions.len().div_ceil(num_workers);
                     for chunk in regions.chunks(chunk_size) {
                         task_regions.push(chunk.to_vec());
                     }
@@ -1217,15 +1220,7 @@ impl PrefetchState {
     ///
     /// SAFETY: must be called after `activate_dense_ffn_pool` and `start_io_pool`.
     /// Mutates self through unsafe cast (same pattern as expert pool activation).
-    pub fn activate_resident_ffn(
-        &self,
-        num_resident: u32,
-    ) -> Option<(
-        *mut u8,
-        usize,
-        std::collections::HashSet<u32>,
-        HashMap<String, usize>,
-    )> {
+    pub fn activate_resident_ffn(&self, num_resident: u32) -> Option<ResidentFfn> {
         if num_resident == 0 {
             return None;
         }
@@ -1413,7 +1408,7 @@ impl PrefetchState {
         let mut layers_warmed = 0u32;
         let mut experts_loaded = 0u32;
 
-        for (&layer_idx, _) in &self.expert_layouts {
+        for &layer_idx in self.expert_layouts.keys() {
             // Get top-K experts by self-activation frequency (diagonal of layer_counts)
             let layer_counts = co_act.layer_counts();
             let l = layer_idx as usize;
@@ -1431,7 +1426,7 @@ impl PrefetchState {
                     (e, count)
                 })
                 .collect();
-            freq.sort_by(|a, b| b.1.cmp(&a.1));
+            freq.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
 
             let top_experts: Vec<u32> = freq
                 .iter()
@@ -1812,7 +1807,7 @@ impl HypuraBuftController {
             }
         };
 
-        *self.loading_scratch.lock().unwrap() = ptr as *mut u8;
+        *self.loading_scratch.lock().unwrap() = ptr;
         self.loading_scratch_size
             .store(aligned, Ordering::Relaxed);
         tracing::info!(
@@ -2709,8 +2704,7 @@ fn intercept_router_output(
 }
 
 fn parse_layer_from_name(name: &str) -> Option<u32> {
-    if name.starts_with("blk.") {
-        let rest = &name[4..];
+    if let Some(rest) = name.strip_prefix("blk.") {
         if let Some(dot_pos) = rest.find('.') {
             return rest[..dot_pos].parse().ok();
         }

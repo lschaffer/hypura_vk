@@ -148,7 +148,7 @@ pub fn select_partial_offload_strategy_with_plan(
         };
     }
 
-    let has_ram_spill = plan.map_or(false, |p| {
+    let has_ram_spill = plan.is_some_and(|p| {
         p.tier_assignments
             .values()
             .any(|t| *t != StorageTier::Gpu)
@@ -213,11 +213,7 @@ pub fn select_partial_offload_strategy_with_plan(
         let t_end = t.offset.saturating_add(t.size_bytes);
         if t.offset >= rep_max {
             t.offset - rep_max
-        } else if t_end <= rep_min {
-            rep_min - t_end
-        } else {
-            0
-        }
+        } else { rep_min.saturating_sub(t_end) }
     });
 
     let mut cur_bytes = rep_bytes;
@@ -919,13 +915,13 @@ pub fn generate_from_loaded(
 
     // Dynamic context calculation: keep within config.n_ctx bounds to ensure
     // KV cache allocations stay within the reserved GPU working set limit.
-    let gen_headroom = sampling.max_tokens.min(4096).max(512);
+    let gen_headroom = sampling.max_tokens.clamp(512, 4096);
     let effective_ctx = (prompt_len + gen_headroom).min(n_ctx_limit).max(1024);
 
     let need_new_ctx = loaded
         .cached_session
         .as_ref()
-        .map_or(true, |s| s.n_ctx < effective_ctx);
+        .is_none_or(|s| s.n_ctx < effective_ctx);
 
     if need_new_ctx {
         // Release previous GPU KV buffers first so old and new contexts never coexist
@@ -1204,7 +1200,7 @@ pub fn generate_from_loaded(
                 0.0
             };
 
-            if n_generated == 1 || n_generated % 32 == 0 {
+            if n_generated == 1 || n_generated.is_multiple_of(32) {
                 let tail_preview: String = generated_text
                     .chars()
                     .rev()
@@ -1393,7 +1389,7 @@ pub fn gpu_layers_from_placement(
 ) -> i32 {
     let is_looped_arch = gguf
         .get_string("general.architecture")
-        .map_or(false, |a| a.contains("loop"));
+        .is_some_and(|a| a.contains("loop"));
 
     // SparseMoeMmap: if model fits entirely in GPU, offload all layers. If not,
     // offload as many layers as fit in the GPU budget rather than falling back to CPU-only (ngl=0).
@@ -1612,6 +1608,7 @@ pub fn generate_blocking(
 
 /// Run inference with NVMe-aware tensor scheduling.
 /// Uses custom buffer type for NVMe-tier tensors + cb_eval for layer tracking.
+#[allow(clippy::too_many_arguments)]
 pub fn generate_with_nvme_scheduling(
     model_path: &Path,
     prompt: &str,
@@ -1969,8 +1966,8 @@ pub fn generate_with_nvme_scheduling(
             .map(|layouts| layouts.iter().map(|l| l.size as u64).sum())
             .unwrap_or(0);
 
-        if per_layer_ffn > 0 {
-            let max_resident = (resident_budget / per_layer_ffn) as u32;
+        if let Some(max_resident) = resident_budget.checked_div(per_layer_ffn) {
+            let max_resident = max_resident as u32;
             // Cap conservatively: the GPU runtime needs significant headroom for
             // compute buffers, KV cache, and page cache. With tight RAM, many
             // resident layers cause memory pressure that slows GPU compute more
@@ -2604,16 +2601,14 @@ mod tests {
 
     #[test]
     fn test_checkpoint_prefix_matching() {
-        let checkpoints = vec![
-            StateCheckpoint {
+        let checkpoints = [StateCheckpoint {
                 tokens: vec![101, 102, 103, 104],
                 state_bytes: Arc::new(vec![1, 2, 3]),
             },
             StateCheckpoint {
                 tokens: vec![101, 102, 103, 104, 201, 202, 203],
                 state_bytes: Arc::new(vec![4, 5, 6]),
-            },
-        ];
+            }];
 
         // Case 1: Prompt is an extension of Turn 2 -> matches Turn 2 checkpoint (len=7)
         let eval_turn3 = vec![101, 102, 103, 104, 201, 202, 203, 301, 302];
@@ -2635,7 +2630,7 @@ mod tests {
         assert_eq!(best_len, 7);
 
         // Case 2: Prompt branches off Turn 1 -> matches Turn 1 checkpoint (len=4)
-        let eval_branch = vec![101, 102, 103, 104, 999, 1000];
+        let eval_branch = [101, 102, 103, 104, 999, 1000];
         let mut best_idx = None;
         let mut best_len = 0;
         for (idx, cp) in checkpoints.iter().enumerate() {
@@ -2654,7 +2649,7 @@ mod tests {
         assert_eq!(best_len, 4);
 
         // Case 3: Prompt completely differs -> no checkpoint matches (reused_len = 0)
-        let eval_different = vec![555, 666, 777];
+        let eval_different = [555, 666, 777];
         let mut best_idx = None;
         let mut best_len = 0;
         for (idx, cp) in checkpoints.iter().enumerate() {

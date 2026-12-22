@@ -6,11 +6,18 @@
 ///
 /// - Unix: `posix_memalign` + `free`
 /// - Windows: `aligned_malloc` (`_aligned_malloc`) + `_aligned_free`
+/// # Safety
+/// `alignment` must be a power of two (and a multiple of the pointer size on
+/// Unix). The returned pointer must be released with [`aligned_free`] only.
 pub unsafe fn aligned_alloc(size: usize, alignment: usize) -> std::io::Result<*mut u8> {
     crate::platform::aligned_alloc_impl(size, alignment)
 }
 
 /// Free a pointer obtained from [`aligned_alloc`].
+///
+/// # Safety
+/// `ptr` must be null or a pointer returned by [`aligned_alloc`] that has not
+/// already been freed.
 pub unsafe fn aligned_free(ptr: *mut u8) {
     crate::platform::aligned_free_impl(ptr)
 }

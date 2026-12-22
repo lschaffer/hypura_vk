@@ -234,8 +234,15 @@ Do not start a phase until the previous phase's acceptance criteria pass.
 
 - [ ] **6.1 Linux:** `cargo build --release` + `cargo test --workspace` +
       `cargo clippy` on x86_64 (aarch64 if available). AC: all green.
-- [ ] **6.2 Windows:** same on MSVC x86_64 (VS Build Tools, LLVM, Vulkan
+- [x] **6.2 Windows:** same on MSVC x86_64 (VS Build Tools, LLVM, Vulkan
       SDK). AC: all green.
+      *Done: `cargo build --release`, `cargo test --workspace --release`
+      (92 + 2 + 1) and `cargo clippy --workspace --all-targets` with **zero
+      warnings** on Windows 11 / MSVC x86_64. Clippy pass: `# Safety` docs on
+      all public unsafe platform fns, idiom fixes (`sort_by_key`, `clamp`,
+      `checked_div`, `strip_prefix`, `is_some_and`, …), `ResidentFfn` type
+      alias, `NeuronCache::is_empty`; `too_many_arguments` allowed on four
+      existing signatures rather than changing their APIs.*
 - [ ] **6.3 API contract tests:** automated tests covering all 9 endpoints
       (schema/status vs BASELINE.md). AC: tests pass on both OSes.
 - [ ] **6.4 CLI contract:** `--help` snapshot diff vs baseline = identical.

@@ -39,6 +39,8 @@ unsafe extern "system" {
     fn _aligned_free(ptr: *mut u8);
 }
 
+/// # Safety
+/// `alignment` must be a power of two; free only with [`aligned_free_impl`].
 pub unsafe fn aligned_alloc_impl(size: usize, alignment: usize) -> io::Result<*mut u8> {
     let p = _aligned_malloc(size, alignment);
     if p.is_null() {
@@ -50,6 +52,8 @@ pub unsafe fn aligned_alloc_impl(size: usize, alignment: usize) -> io::Result<*m
     Ok(p)
 }
 
+/// # Safety
+/// `ptr` must be null or come from [`aligned_alloc_impl`] and not be freed yet.
 pub unsafe fn aligned_free_impl(ptr: *mut u8) {
     if !ptr.is_null() {
         _aligned_free(ptr);
@@ -198,6 +202,9 @@ pub fn open_cached(path: &Path) -> io::Result<HANDLE> {
 }
 
 /// Close a raw HANDLE previously returned by [`open_cached`].
+///
+/// # Safety
+/// `handle` must be a valid, open handle that is not used after this call.
 pub unsafe fn close_handle(handle: HANDLE) {
     windows_sys::Win32::Foundation::CloseHandle(handle);
 }
@@ -221,6 +228,10 @@ pub fn open_direct(path: &Path) -> io::Result<std::sync::Arc<UncachedFile>> {
 }
 
 /// pread on a raw handle (used where the file was opened cached).
+///
+/// # Safety
+/// `handle` must be an open file handle and `dst` must be valid for writes of
+/// `size` bytes.
 pub unsafe fn pread(handle: HANDLE, dst: *mut u8, size: u32, offset: u64) -> isize {
     let mut overlapped: windows_sys::Win32::System::IO::OVERLAPPED = std::mem::zeroed();
     overlapped.Anonymous.Anonymous.Offset = (offset & 0xFFFF_FFFF) as u32;
@@ -241,7 +252,7 @@ pub unsafe fn pread(handle: HANDLE, dst: *mut u8, size: u32, offset: u64) -> isi
 /// Round a size up to the volume's allocation granularity for
 /// `FILE_FLAG_NO_BUFFERING` reads (fallback: 4096).
 pub fn align_up(v: usize, align: usize) -> usize {
-    ((v + align - 1) / align) * align
+    v.div_ceil(align) * align
 }
 
 // ---------------------------------------------------------------------------
@@ -249,6 +260,9 @@ pub fn align_up(v: usize, align: usize) -> usize {
 // ---------------------------------------------------------------------------
 
 /// `VirtualAlloc` equivalent of `mmap(MAP_ANON | MAP_PRIVATE)`.
+///
+/// # Safety
+/// The returned region must be released with [`anon_free`] only.
 pub unsafe fn anon_alloc(size: usize) -> io::Result<*mut u8> {
     let p = VirtualAlloc(
         std::ptr::null(),
@@ -263,6 +277,10 @@ pub unsafe fn anon_alloc(size: usize) -> io::Result<*mut u8> {
 }
 
 /// Release an anonymous mapping made by [`anon_alloc`].
+///
+/// # Safety
+/// `ptr` must be null or a live region from [`anon_alloc`]; it must not be
+/// accessed afterwards.
 pub unsafe fn anon_free(ptr: *mut u8, _size: usize) {
     if !ptr.is_null() {
         VirtualFree(ptr as _, 0, MEM_RELEASE);
@@ -271,6 +289,10 @@ pub unsafe fn anon_free(ptr: *mut u8, _size: usize) {
 
 /// Advise the OS that a range can be reclaimed under pressure
 /// (`DiscardVirtualMemory`, Win8+; falls back to decommit/recommit).
+///
+/// # Safety
+/// `[ptr, ptr + size)` must lie within a live [`anon_alloc`] region; its
+/// contents are undefined afterwards.
 pub unsafe fn advise_reclaimable(ptr: *mut u8, size: usize) {
     if ptr.is_null() || size == 0 {
         return;

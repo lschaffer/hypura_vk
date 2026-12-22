@@ -1355,7 +1355,7 @@ fn format_gemma4_chat_prompt(
                         && messages[i]
                             .tool_calls
                             .as_ref()
-                            .map_or(true, |v| v.is_empty())
+                            .is_none_or(|v| v.is_empty())
                         && !messages[i].content.trim().is_empty()
                     {
                         let cleaned = strip_thought_blocks(&messages[i].content);
@@ -1734,7 +1734,7 @@ fn format_mistral_chat_prompt(
                 }
                 if !msg.content.is_empty() {
                     prompt.push_str(&msg.content);
-                    prompt.push_str("\n");
+                    prompt.push('\n');
                 }
             }
             _ => {}
@@ -1861,7 +1861,7 @@ pub fn parse_tool_calls(raw_output: &str) -> (String, Option<Vec<ToolCall>>) {
     while let Some(to_idx) = cleaned_text.find("to=functions.") {
         let after_to = &cleaned_text[to_idx + "to=functions.".len()..];
         let name_end = after_to
-            .find(|c: char| c == '<' || c == ' ' || c == '\n' || c == '{')
+            .find(['<', ' ', '\n', '{'])
             .unwrap_or(after_to.len());
         let func_name = after_to[..name_end].trim().to_string();
 
@@ -2282,10 +2282,7 @@ pub fn parse_tool_calls(raw_output: &str) -> (String, Option<Vec<ToolCall>>) {
 fn strip_empty_code_fences(text: &str) -> String {
     let mut out = text.to_string();
     for opener in ["```tool_call", "```json", "```JSON", "```"] {
-        loop {
-            let Some(start) = out.find(opener) else {
-                break;
-            };
+        while let Some(start) = out.find(opener) {
             let after = &out[start + opener.len()..];
             let Some(close_rel) = after.find("```") else {
                 break;
@@ -2354,11 +2351,10 @@ fn find_matching_brace_gemma(s: &str) -> Option<usize> {
     while i < bytes.len() {
         if !in_json_str && s[i..].starts_with(DELIM) {
             i += DELIM.len();
-            if let Some(close_rel) = s[i..].find(DELIM) {
+            {
+                let close_rel = s[i..].find(DELIM)?;
                 i += close_rel + DELIM.len();
                 continue;
-            } else {
-                return None;
             }
         }
         let c = s[i..].chars().next()?;

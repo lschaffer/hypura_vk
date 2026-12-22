@@ -762,8 +762,8 @@ fn lp_assign(
 
     // Objective: sum of per-layer max(compute, io) + non-layer transfer costs
     let mut objective = Expression::from(0.0);
-    for j in 0..num_layers {
-        objective += layer_cost[j];
+    for &cost in &layer_cost {
+        objective += cost;
     }
 
     // Non-layer tensors: additive (no overlap possible — embedding, output head)
@@ -1264,8 +1264,7 @@ mod tests {
     }
 
     fn test_parse_layer(name: &str) -> Option<u32> {
-        if name.starts_with("blk.") {
-            let rest = &name[4..];
+        if let Some(rest) = name.strip_prefix("blk.") {
             rest.split('.').next()?.parse().ok()
         } else {
             None

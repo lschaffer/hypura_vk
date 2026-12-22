@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// - 0: pre-port profiles, which have no version field
 /// - 1: Windows/Linux port (Vulkan backend, split-budget memory, models-dir
-///      volume benchmarked with uncached reads)
+///   volume benchmarked with uncached reads)
 pub const PROFILE_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

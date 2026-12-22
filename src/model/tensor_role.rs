@@ -103,13 +103,10 @@ impl TensorRole {
     /// Whether this tensor is accessed every token (vs. probabilistically for MoE experts).
     pub fn access_frequency(&self, experts_per_token: u32, total_experts: u32) -> f64 {
         match self {
-            Self::MoeExpert { .. } | Self::MoeFusedExperts => {
-                if total_experts > 0 {
+            Self::MoeExpert { .. } | Self::MoeFusedExperts
+                if total_experts > 0 => {
                     experts_per_token as f64 / total_experts as f64
-                } else {
-                    1.0
                 }
-            }
             _ => 1.0,
         }
     }

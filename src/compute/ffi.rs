@@ -456,7 +456,7 @@ impl LlamaContext {
         // Workaround for llama.cpp graph-reuse bug on inkling2_loop hybrid ISWA + recurrent graphs,
         // where reusing the reserved n_ubatch graph causes GGML_ASSERT(i1 >= 0 && i1 < ne1) in
         // ggml_compute_forward_set_rows on the first full-ubatch prefill.
-        if model.architecture().map_or(false, |a| a.starts_with("inkling2"))
+        if model.architecture().is_some_and(|a| a.starts_with("inkling2"))
             && std::env::var_os("LLAMA_GRAPH_REUSE_DISABLE").is_none()
         {
             tracing::info!("Disabling llama.cpp graph reuse for inkling2 architecture to prevent SET_ROWS crash");

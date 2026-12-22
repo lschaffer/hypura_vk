@@ -16,7 +16,11 @@ git diff --stat pre-vulkan-port HEAD -- \
 # (no output)
 ```
 
-Re-check that command before trusting this file after further changes.
+Since then, the only change to these files is the task 6.2 clippy pass,
+which touched two expressions in `routes.rs` without changing behaviour
+(`unwrap_or_else(|_| …)` → `unwrap_or(…)` for the tool-call `arguments`
+fallback; `map_or(false, …)` → `is_some_and(…)` for `tool_choice: "none"`).
+Re-check the diff before trusting this file after further changes.
 
 ## CLI (`--help` snapshots)
 

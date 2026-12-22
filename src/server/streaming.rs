@@ -295,8 +295,7 @@ impl ChatStreamFilter {
                     }
                     let mut stripped_one = false;
                     for (open_tag, close_tag) in thought_pairs {
-                        if trimmed.starts_with(open_tag) {
-                            let after_open = &trimmed[open_tag.len()..];
+                        if let Some(after_open) = trimmed.strip_prefix(open_tag) {
                             let close_match = after_open
                                 .find(close_tag)
                                 .map(|i| i + close_tag.len())
@@ -310,13 +309,11 @@ impl ChatStreamFilter {
                                     }
                                 });
 
-                            if let Some(end_rel) = close_match {
+                            {
+                                let end_rel = close_match?;
                                 self.buffer = after_open[end_rel..].trim_start().to_string();
                                 stripped_one = true;
                                 break;
-                            } else {
-                                // Still inside active reasoning block
-                                return None;
                             }
                         }
                     }

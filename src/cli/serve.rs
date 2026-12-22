@@ -6,6 +6,7 @@ use hypura::server::registry::ModelRegistry;
 use hypura::server::routes::{self, AppState};
 use hypura::telemetry::metrics::TelemetryEmitter;
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     model: Option<&str>,
     host: &str,
@@ -20,6 +21,7 @@ pub fn run(
     rt.block_on(run_async(model, host, port, context, models_dir, ollama_dir, idle_timeout_secs, kv_quant))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_async(
     model: Option<&str>,
     host: &str,

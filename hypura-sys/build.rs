@@ -217,8 +217,8 @@ fn main() {
     let mut cc_build = cc::Build::new();
     cc_build
         .file(src_dir.join("hypura_buft.c"))
-        .include(&llama_dir.join("include"))
-        .include(&llama_dir.join("ggml/include"))
+        .include(llama_dir.join("include"))
+        .include(llama_dir.join("ggml/include"))
         .include(&include_ggml_internal)
         .include(&src_dir);
     // `-std=c11` is not understood by MSVC (D9002 warning); MSVC targets

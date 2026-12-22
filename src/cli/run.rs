@@ -96,7 +96,7 @@ async fn run_single_prompt(
         prompt.to_string()
     } else {
         let history = vec![("user".to_string(), prompt.to_string())];
-        format_chat_prompt(&history, arch.as_deref())
+        format_chat_prompt(&history, arch)
     };
     let config_clone = config.clone();
     let plan_clone = plan.clone();
@@ -165,7 +165,7 @@ async fn run_interactive(
 
         history.push(("user".into(), input.to_string()));
         let arch = gguf.get_string("general.architecture");
-        let full_prompt = format_chat_prompt(&history, arch.as_deref());
+        let full_prompt = format_chat_prompt(&history, arch);
 
         let (token_tx, mut token_rx) = tokio::sync::mpsc::unbounded_channel();
         let path = model_path.to_path_buf();
@@ -203,7 +203,7 @@ async fn run_interactive(
 }
 
 fn format_chat_prompt(history: &[(String, String)], arch: Option<&str>) -> String {
-    let is_gpt_oss = arch.map_or(false, |a| {
+    let is_gpt_oss = arch.is_some_and(|a| {
         let l = a.to_lowercase();
         l == "gptoss" || l == "gpt-oss" || l == "openai_moe"
     });

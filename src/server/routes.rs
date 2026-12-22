@@ -666,7 +666,7 @@ async fn v1_chat_completions_handler(
                         function: FunctionCall {
                             name: tc.function.name,
                             arguments: serde_json::from_str(&tc.function.arguments)
-                                .unwrap_or_else(|_| serde_json::Value::String(tc.function.arguments)),
+                                .unwrap_or(serde_json::Value::String(tc.function.arguments)),
                         },
                     }
                 })
@@ -693,7 +693,7 @@ async fn v1_chat_completions_handler(
         .tool_choice
         .as_ref()
         .and_then(|v| v.as_str())
-        .map_or(false, |s| s.eq_ignore_ascii_case("none"));
+        .is_some_and(|s| s.eq_ignore_ascii_case("none"));
     let req_tools = if tools_disabled { None } else { req.tools };
     let is_streaming = req.stream;
     let arch = info.architecture.clone();

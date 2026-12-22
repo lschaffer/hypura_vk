@@ -74,7 +74,7 @@ impl ModelMetadata {
             .get_u32(&format!("{arch}.expert_used_count"))
             .or_else(|| gguf.get_u32("expert_used_count"));
 
-        let is_moe = num_experts.map_or(false, |n| n > 1);
+        let is_moe = num_experts.is_some_and(|n| n > 1);
 
         // Determine quantization from the dominant tensor type
         let quantization = detect_quantization(gguf);

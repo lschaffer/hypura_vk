@@ -83,11 +83,10 @@ fn query_gpu_device(
                     device = d;
                     break;
                 }
-                hypura_sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU => {
-                    if igpu_device.is_null() {
+                hypura_sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU
+                    if igpu_device.is_null() => {
                         igpu_device = d;
                     }
-                }
                 _ => {}
             }
         }

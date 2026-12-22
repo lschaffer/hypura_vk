@@ -458,7 +458,7 @@ async fn resolve_ollama_registry(query: &str) -> Result<PullSpec> {
             query, manifest_url
         );
     }
-    if http_status < 200 || http_status >= 300 {
+    if !(200..300).contains(&http_status) {
         anyhow::bail!(
             "Ollama registry returned HTTP {} for '{}'.",
             http_status, query

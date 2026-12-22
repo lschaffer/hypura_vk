@@ -239,7 +239,7 @@ fn test_mt_uncached(
     let buf_addr = buf as usize; // safe to send across threads
     let barrier = Arc::new(Barrier::new(num_threads + 1));
 
-    let chunk_per_thread = (test_bytes + num_threads - 1) / num_threads;
+    let chunk_per_thread = test_bytes.div_ceil(num_threads);
 
     let handles: Vec<_> = (0..num_threads)
         .map(|i| {
@@ -302,7 +302,7 @@ fn test_mt_uncached_reclaim(
     // Multi-threaded re-read
     let buf_addr = buf as usize;
     let barrier = Arc::new(Barrier::new(num_threads + 1));
-    let chunk_per_thread = (test_bytes + num_threads - 1) / num_threads;
+    let chunk_per_thread = test_bytes.div_ceil(num_threads);
 
     let handles: Vec<_> = (0..num_threads)
         .map(|i| {

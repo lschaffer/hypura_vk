@@ -357,7 +357,7 @@ fn save_benchmark_result(result: &BenchmarkResult) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir)?;
 
     // Save JSON
-    let ts = result.timestamp.replace(':', "-").replace('.', "-");
+    let ts = result.timestamp.replace([':', '.'], "-");
     let filename = format!("{}_{}.json", &ts[..19], result.model.name);
     let json_path = dir.join(&filename);
     let json = serde_json::to_string_pretty(result)?;

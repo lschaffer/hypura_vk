@@ -188,6 +188,7 @@ impl MemoryBudget {
     /// `use_mmap`: true if the backend uses mmap (60% commit), false if fread (100%).
     /// `num_layers`, `num_kv_heads`, `head_dim`, `context_length`: for KV cache.
     /// `kv_quant`: optional KV quantization (reduces KV cache size).
+    #[allow(clippy::too_many_arguments)]
     pub fn compute(
         total_ram: u64,
         gpu_tensor_bytes: u64,

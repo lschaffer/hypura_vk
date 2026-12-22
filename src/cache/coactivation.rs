@@ -46,8 +46,8 @@ impl CoActivationMatrix {
                 continue;
             }
             self.layer_counts[l][a][a] += 1;
-            for j in (i + 1)..selected_experts.len() {
-                let b = selected_experts[j] as usize;
+            for &b in &selected_experts[(i + 1)..] {
+                let b = b as usize;
                 if b >= self.num_experts {
                     continue;
                 }
@@ -104,7 +104,7 @@ impl CoActivationMatrix {
             .map(|(i, &s)| (i as u32, s))
             .filter(|(_, s)| *s > 0)
             .collect();
-        indexed.sort_by(|a, b| b.1.cmp(&a.1));
+        indexed.sort_by_key(|&(_, s)| std::cmp::Reverse(s));
         indexed.truncate(top_k);
         indexed.into_iter().map(|(id, _)| id).collect()
     }
@@ -130,7 +130,7 @@ impl CoActivationMatrix {
             .map(|(i, &s)| (i as u32, s))
             .filter(|(_, s)| *s > 0)
             .collect();
-        indexed.sort_by(|a, b| b.1.cmp(&a.1));
+        indexed.sort_by_key(|&(_, s)| std::cmp::Reverse(s));
         indexed.truncate(top_k);
         indexed.into_iter().map(|(id, _)| id).collect()
     }

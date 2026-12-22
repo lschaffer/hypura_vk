@@ -281,7 +281,7 @@ impl GgufFile {
 
         // Version
         let version = reader.read_u32::<LittleEndian>()?;
-        if version < 2 || version > 3 {
+        if !(2..=3).contains(&version) {
             return Err(GgufError::UnsupportedVersion(version));
         }
 
@@ -329,7 +329,7 @@ impl GgufFile {
         // Data offset: aligned to GGUF_DEFAULT_ALIGNMENT (32 bytes)
         let current_pos = reader.stream_position()?;
         let alignment = 32u64;
-        let data_offset = (current_pos + alignment - 1) / alignment * alignment;
+        let data_offset = current_pos.div_ceil(alignment) * alignment;
 
         Ok(GgufFile {
             version,

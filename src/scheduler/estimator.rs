@@ -154,11 +154,9 @@ pub fn estimate_performance(
             hardware.memory.total_bytes.saturating_sub(OS_OVERHEAD_BYTES),
         ),
     );
-    let max_context = if kv_per_token > 0 {
-        (available_for_kv / kv_per_token) as u32
-    } else {
-        metadata.context_length
-    };
+    let max_context = available_for_kv
+        .checked_div(kv_per_token)
+        .map_or(metadata.context_length, |n| n as u32);
 
     let placement_summary = summarize_placement(&placement.tier_assignments, &model.tensors);
     let experience_tier = ExperienceTier::from_tok_per_sec(interactive_tps);
