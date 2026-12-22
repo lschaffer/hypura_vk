@@ -15,19 +15,15 @@ pub fn profile_memory_with_gpu(gpu_profile: Option<crate::profiler::types::GpuPr
     sys.refresh_memory();
 
     let total_bytes = sys.total_memory();
-    // available_memory can return 0 on some macOS versions; fall back to free_memory
+    // available_memory can return 0 on some platforms; fall back to free_memory
     let available_bytes = {
         let avail = sys.available_memory();
         if avail > 0 { avail } else { sys.free_memory() }
     };
     let bandwidth_bytes_per_sec = measure_memory_bandwidth();
-    // Unified memory: Apple Silicon (always), or a machine whose only GPU is an
-    // integrated one — its "VRAM" is a carve-out of system RAM, so the GPU+RAM
-    // budget must stay combined.
-    let is_unified = is_unified_memory(
-        cfg!(all(target_os = "macos", target_arch = "aarch64")),
-        gpu_profile.as_ref().map(|g| g.is_integrated),
-    );
+    // Shared memory: the only GPU is an integrated one — its "VRAM" is a
+    // carve-out of system RAM, so the GPU+RAM budget must stay combined.
+    let is_unified = is_unified_memory(gpu_profile.as_ref().map(|g| g.is_integrated));
 
     Ok(MemoryProfile {
         total_bytes,
@@ -40,17 +36,13 @@ pub fn profile_memory_with_gpu(gpu_profile: Option<crate::profiler::types::GpuPr
 /// Integrated-GPU / shared-memory heuristic (PLAN §3.3, tasks 3.3).
 ///
 /// `is_unified` is true when:
-/// - Apple Silicon (always unified), OR
 /// - the only detected GPU is integrated (its "VRAM" is a RAM carve-out), OR
 /// - a discrete GPU reports device memory close to (or above) system RAM,
 ///   which is how shared-memory devices masquerade under Vulkan (WDDM/
 ///   shared-device-memory hosts report the full host RAM as device-local).
 ///
 /// `gpu_is_integrated: Option<bool>` — None when no GPU was detected.
-pub fn is_unified_memory(is_apple_silicon: bool, gpu_is_integrated: Option<bool>) -> bool {
-    if is_apple_silicon {
-        return true;
-    }
+pub fn is_unified_memory(gpu_is_integrated: Option<bool>) -> bool {
     match gpu_is_integrated {
         Some(true) => true,
         // No GPU: memory model is just RAM; treat as non-unified so the
@@ -118,14 +110,10 @@ mod tests {
 
     #[test]
     fn test_unified_heuristic() {
-        // Apple Silicon is always unified.
-        assert!(is_unified_memory(true, Some(false)));
-        assert!(is_unified_memory(true, Some(true)));
-        assert!(is_unified_memory(true, None));
         // Integrated-only GPU (Intel iGPU carve-out) is unified.
-        assert!(is_unified_memory(false, Some(true)));
+        assert!(is_unified_memory(Some(true)));
         // Discrete GPU or no GPU is not unified.
-        assert!(!is_unified_memory(false, Some(false)));
-        assert!(!is_unified_memory(false, None));
+        assert!(!is_unified_memory(Some(false)));
+        assert!(!is_unified_memory(None));
     }
 }

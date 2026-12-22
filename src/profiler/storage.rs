@@ -107,8 +107,8 @@ fn benchmark_storage(dir: &Path, free_bytes: u64) -> anyhow::Result<(BandwidthCu
     result
 }
 
-/// Open for cache-bypassing reads: `FILE_FLAG_NO_BUFFERING` on Windows,
-/// `F_NOCACHE` on macOS; on Linux the file's pages are evicted with
+/// Open for cache-bypassing reads: `FILE_FLAG_NO_BUFFERING` on Windows;
+/// on Linux the file's pages are evicted with
 /// `POSIX_FADV_DONTNEED` (advisory) so reads hit the device.
 fn open_bench_file(path: &Path, file_size: usize) -> anyhow::Result<crate::platform::FileHandle> {
     let file = crate::platform::open_direct(path)?;

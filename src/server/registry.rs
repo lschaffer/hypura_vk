@@ -525,7 +525,7 @@ mod tests {
                 .unwrap()
         };
         assert!(is_hidden_dir(&find(".hidden")));
-        // Former macOS TCC skips are ordinary dirs now.
+        // Common user folders are ordinary dirs, not skipped.
         assert!(!is_hidden_dir(&find("visible")));
         assert!(!is_hidden_dir(&find("Documents")));
         assert!(!is_hidden_dir(&find("Downloads")));

@@ -1,6 +1,6 @@
 # Hypura Performance Optimizations & Architecture Roadmap
 
-This document outlines prioritized architectural improvements, real-world diagnostic findings, and optimization strategies for **Hypura** serving modern 14B–32B models on Apple Silicon (M4 Pro / M5 / M6 with 24GB Unified Memory).
+This document outlines prioritized architectural improvements, real-world diagnostic findings, and optimization strategies for **Hypura** serving modern 14B–32B models on 24GB machines. Diagnostic figures were captured on the pre-port reference hardware (24 GB shared memory) and have not yet been re-measured on Vulkan.
 
 ---
 
@@ -17,7 +17,7 @@ Recent real-world testing with local coding agents (e.g. executing multi-turn pr
    - Activity Monitor telemetry during Turn 3:
      - **Physical Memory**: 24.00 GB
      - **Memory Used**: 21.94 GB (Memory Pressure: **Yellow**)
-     - **Wired / Metal Residency**: 17.09 GB (Hypura 27B model layers)
+     - **Wired / GPU Residency**: 17.09 GB (Hypura 27B model layers)
      - **Active Swap**: 3.11 GB
    - Paging contention with background developer processes (Xcode, SWBBuildService, Dart AOT runtime, browser tabs) dropped chunk prefill speed from **75.7 tok/s** down to **43.7 tok/s** at token 5,632, directly causing the timeout.
 
@@ -34,7 +34,7 @@ Recent real-world testing with local coding agents (e.g. executing multi-turn pr
 │     Avoids 125s re-prefills by caching sequence state across turns           │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ P1: Memory Pressure Mitigation & Quantized KV Cache (q8_0 / q4_0)             │
-│     Halves KV cache footprint; prevents macOS swap paging on 24GB machines   │
+│     Halves KV cache footprint; prevents OS swap paging on 24GB machines      │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ P2: Client Timeout Configuration & Prefill Progress Signaling                 │
 │     Document 300s+ agent timeouts; provide early progress heartbeat telemetry│
@@ -97,7 +97,7 @@ For hybrid recurrent architectures (**Qwen 3.5/3.8 Gated Delta Net**, **Gemma 4*
 ### Diagnostic Summary
 On a 24 GB Mac mini:
 - System + OS baseline: ~2.5 GB
-- Model weights (`qwen3.8:27b` Q4_K_M): ~16.02 GB wired Metal allocation
+- Model weights (`qwen3.8:27b` Q4_K_M): ~16.02 GB wired GPU allocation
 - Remaining free memory for KV cache and desktop apps: **~5.5 GB**
 - When context allocation is set to 32,768 tokens, KV memory and scratch buffers consume 2–4 GB. Running developer tooling (Xcode, compilers, IDEs) pushes the system into yellow memory pressure (21.94 GB used) with 3.11 GB swap, halving GPU memory bandwidth.
 
@@ -116,7 +116,7 @@ On a 24 GB Mac mini:
 
 2. **Idle Resource Reclamation (`--idle-timeout`)**:
    - In [`src/server/manager.rs`](file:///Volumes/RealtekData/projects/hypura/src/server/manager.rs), add an idle TTL tracker.
-   - If no requests are received for a specified duration (e.g., 10 minutes), unload model weights and free the 17.09 GB Metal residency set.
+   - If no requests are received for a specified duration (e.g., 10 minutes), unload model weights and free the 17.09 GB GPU allocation.
    - Reload transparently upon the arrival of the next request.
 
 ---
@@ -166,7 +166,7 @@ When coding agents trigger tool calls, their internal harnesses frequently force
 ## 7. Progressive Layer Splitting / Dynamic FFN Tiering (P4)
 
 ### Context & Opportunity
-For models in the 27B–32B range (e.g. `qwen2.5-coder:32b`, `granite-30b`), keeping all layers on GPU requires ~19.5–22 GB, which cannot run concurrently with macOS desktop apps on a 24 GB machine without heavy swapping.
+For models in the 27B–32B range (e.g. `qwen2.5-coder:32b`, `granite-30b`), keeping all layers on GPU requires ~19.5–22 GB, which cannot run concurrently with desktop apps on a 24 GB shared-memory machine without heavy swapping.
 Conversely, moving all FFN layers to NVMe reduces generation speed to ~3–4 tok/s.
 
 ### Proposed Strategy
@@ -185,16 +185,16 @@ Modern massive open-weight models like **Qwen3.8-Flash-Next** scale parameter co
 1. **51 Billion N-Gram / PLE Embeddings**:
    - Pure sparse dictionary point-lookups (`embedding[token_id]`), requiring zero matrix multiplications.
    - Reading a few kilobytes per token takes microseconds.
-   - Hypura assigns `TensorRole::NgramEmbedding` strictly to `StorageTier::Ram` / `StorageTier::Nvme` and overrides them to the CPU buffer type, preventing 25–35 GiB of embedding data from taking up Metal GPU residency.
+   - Hypura assigns `TensorRole::NgramEmbedding` strictly to `StorageTier::Ram` / `StorageTier::Nvme` and overrides them to the CPU buffer type, preventing 25–35 GiB of embedding data from taking up GPU residency.
 2. **125 Billion MoE Backbone**:
    - Ultra-sparse routing activates **only ~6 Billion parameters** per token.
-   - Shared Gated DeltaNet linear attention, QSA (Qwen Sparse Attention), and gating weights stay pinned on Metal GPU (`MTL0`), while routed experts stream through Hypura's neuron cache.
+   - Shared Gated DeltaNet linear attention, QSA (Qwen Sparse Attention), and gating weights stay pinned on the GPU, while routed experts stream through Hypura's neuron cache.
 3. **4 Billion Multi-Token Prediction (MTP) Heads**:
    - Built-in speculative draft heads that predict 2–3 tokens in parallel, verified in one batched forward step to multiply generation throughput by $1.8\times - 2.5\times$.
 
-### Apple Silicon Unified Memory Advantage over PC PCIe
+### Shared-Memory Bandwidth vs PCIe
 - On PC GPUs (e.g. 12GB RTX 3060/4070), weights must stream over PCIe Gen 4 x16 ($\sim 25\text{--}30\text{ GB/s}$).
-- On Apple Silicon Mac mini (M4 Pro), Unified Memory provides **$273\text{ GB/s}$** bandwidth ($10\times$ faster). Processing 6B active parameters natively achieves **$18\text{--}28\text{ tok/s}$**.
+- On high-bandwidth shared-memory systems (e.g. the pre-port reference machine), memory provides **$273\text{ GB/s}$** bandwidth ($10\times$ faster). Processing 6B active parameters natively achieves **$18\text{--}28\text{ tok/s}$**.
 
 ---
 

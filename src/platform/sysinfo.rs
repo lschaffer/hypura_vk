@@ -1,11 +1,8 @@
 //! Cross-platform CPU / OS information used by the profiler and scheduler.
 //!
-//! Replaces the old `sysctlbyname` calls:
 //! - CPU brand string + core counts  → `sysinfo` crate
-//! - `hw.memsize`                    → `sysinfo::System::total_memory()`
-//! - `kern.osproductversion`         → `sysinfo::System::os_version()`
-//! - `hw.model`                      → platform machine-model helper
-//! - P/E core split                  → Apple-only; 0 everywhere else
+//! - total RAM / OS version          → `sysinfo::System`
+//! - machine model                   → DMI (Linux) / SMBIOS registry (Windows)
 
 use sysinfo::System;
 
@@ -17,7 +14,7 @@ pub fn total_physical_memory() -> u64 {
     .total_memory()
 }
 
-/// CPU marketing name (e.g. "AMD Ryzen 9 7950X", "Apple M2 Pro").
+/// CPU marketing name (e.g. "AMD Ryzen 9 7950X").
 pub fn cpu_model_name() -> String {
     let s = System::new_with_specifics(
         sysinfo::RefreshKind::new().with_cpu(sysinfo::CpuRefreshKind::everything()),
@@ -37,28 +34,12 @@ pub fn total_logical_cores() -> u32 {
     s.cpus().len().max(1) as u32
 }
 
-/// Performance-core count. Only meaningful on Apple Silicon (P/E split);
-/// returns `None` everywhere else so callers fall back to total cores.
-pub fn performance_cores() -> Option<u32> {
-    if cfg!(target_arch = "aarch64") && cfg!(target_vendor = "apple") {
-        // Apple Silicon: perflevel0 = P-cluster.
-        let total = total_logical_cores();
-        return Some(total.div_ceil(2).max(1));
-    }
-    None
-}
-
-/// Efficiency-core count (Apple Silicon only, 0 elsewhere).
-pub fn efficiency_cores() -> u32 {
-    0
-}
-
 /// OS version string (e.g. "Windows 11 24H2", "15.1").
 pub fn os_version() -> String {
     System::os_version().unwrap_or_else(|| "unknown".into())
 }
 
-/// Machine model (Apple: "Mac16,1"; Windows/Linux: motherboard or empty).
+/// Machine model (motherboard vendor + product, or "Unknown").
 pub fn machine_model() -> String {
     machine_model_impl()
 }
@@ -72,43 +53,6 @@ pub fn cpu_brand_contains(patterns: &[&str]) -> bool {
 // ---------------------------------------------------------------------------
 // Platform backends
 // ---------------------------------------------------------------------------
-
-#[cfg(target_vendor = "apple")]
-fn machine_model_impl() -> String {
-    // hw.model via sysctl — keep the tiny libc call here, Apple only.
-    let c_name = match std::ffi::CString::new("hw.model") {
-        Ok(n) => n,
-        Err(_) => return "Unknown".into(),
-    };
-    let mut size: libc::size_t = 0;
-    unsafe {
-        if libc::sysctlbyname(
-            c_name.as_ptr(),
-            std::ptr::null_mut(),
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        ) != 0
-            || size == 0
-        {
-            return "Unknown".into();
-        }
-        let mut buf = vec![0u8; size];
-        if libc::sysctlbyname(
-            c_name.as_ptr(),
-            buf.as_mut_ptr() as *mut libc::c_void,
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        ) != 0
-        {
-            return "Unknown".into();
-        }
-        std::ffi::CStr::from_bytes_until_nul(&buf)
-            .map(|c| c.to_string_lossy().to_string())
-            .unwrap_or_else(|_| "Unknown".into())
-    }
-}
 
 /// Linux: DMI product name ("Vendor Product"), e.g. "LENOVO 20KHCTO1WW".
 #[cfg(target_os = "linux")]
@@ -155,7 +99,7 @@ fn machine_model_impl() -> String {
     join_vendor_product(&read("SystemManufacturer"), &read("SystemProductName"))
 }
 
-#[cfg(not(any(target_vendor = "apple", target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn machine_model_impl() -> String {
     "Unknown".to_string()
 }
@@ -190,8 +134,6 @@ mod tests {
         assert!(!cpu_model_name().is_empty());
         assert!(!machine_model().is_empty());
         let _ = os_version();
-        let _ = performance_cores();
-        assert_eq!(efficiency_cores(), 0);
     }
 
     #[cfg(any(target_os = "linux", windows))]

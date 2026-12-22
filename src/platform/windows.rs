@@ -4,13 +4,13 @@
 //! - `posix_memalign`            → `_aligned_malloc` / `_aligned_free` (crtdbg)
 //! - `pread`                     → `ReadFile` with OVERLAPPED (positional,
 //!   does not move the file pointer)
-//! - `fcntl(fd, F_NOCACHE)`      → `FILE_FLAG_NO_BUFFERING` + `FILE_FLAG_SEQUENTIAL_SCAN`
+//! - uncached reads              → `FILE_FLAG_NO_BUFFERING` + `FILE_FLAG_SEQUENTIAL_SCAN`
 //!   at `CreateFileW` time (no post-hoc equivalent on Windows)
 //! - `mmap(MAP_ANON|MAP_PRIVATE)`→ `VirtualAlloc(MEM_RESERVE|MEM_COMMIT, PAGE_READWRITE)`
 //! - `munmap`                    → `VirtualFree(MEM_RELEASE)`
-//! - `madvise(MADV_FREE)`        → `DiscardVirtualMemory` (Win8+) with
+//! - `madvise(MADV_DONTNEED)`    → `DiscardVirtualMemory` (Win8+) with
 //!   `VirtualFree(MEM_DECOMMIT)` fallback
-//! - `sysctl hw.memsize`         → `GlobalMemoryStatusEx`
+//! - total RAM                   → `GlobalMemoryStatusEx`
 
 use std::io;
 use std::os::windows::io::AsRawHandle;
@@ -62,7 +62,7 @@ pub unsafe fn aligned_free_impl(ptr: *mut u8) {
 
 /// Open a file for uncached (direct) reads.
 ///
-/// Windows has no post-open equivalent of `F_NOCACHE`, so the flags must be
+/// Windows has no post-open cache-bypass switch, so the flags must be
 /// supplied at `CreateFileW` time. `FILE_FLAG_NO_BUFFERING` requires that all
 /// reads be sector-aligned (offset, length, and buffer alignment); callers use
 /// the `align_to_sector` helper when needed.
@@ -209,8 +209,7 @@ pub fn open_baseline(path: &Path) -> io::Result<std::sync::Arc<UncachedFile>> {
 }
 
 /// Open with `FILE_FLAG_SEQUENTIAL_SCAN` (buffered; close via Arc drop).
-/// Matches the macOS `F_NOCACHE` *intent* (bypass-friendly streaming) while
-/// staying safe for unaligned I/O. True uncached reads use [`open_direct`].
+/// Bypass-friendly streaming while staying safe for unaligned I/O. True uncached reads use [`open_direct`].
 pub fn open_uncached(path: &Path) -> io::Result<std::sync::Arc<UncachedFile>> {
     Ok(std::sync::Arc::new(UncachedFile::open_with(path, false)?))
 }

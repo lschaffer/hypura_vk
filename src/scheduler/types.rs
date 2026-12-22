@@ -147,8 +147,7 @@ pub struct PlacementSummary {
     pub total_nvme_bytes: u64,
 }
 
-/// Unified memory budget estimation for unified-memory systems (Apple Silicon,
-/// AMD APUs, Intel iGPU).
+/// Memory budget estimation for shared-memory systems (AMD APUs, Intel iGPU).
 ///
 /// Replaces the inconsistent per-site overhead estimates (1 GB / 2 GB / 2.5 GB)
 /// with a single computation based on actual model parameters.
@@ -161,7 +160,7 @@ pub struct MemoryBudget {
     /// KV cache size in bytes (F16 baseline, before quantization).
     pub kv_cache_bytes: u64,
     /// GPU runtime compute buffer overhead (~300 MB measured + framework).
-    pub metal_overhead: u64,
+    pub gpu_runtime_overhead: u64,
     /// OS + page cache reservation.
     pub os_overhead: u64,
     /// Pool buffer size (if any).
@@ -174,13 +173,12 @@ pub struct MemoryBudget {
     pub available: u64,
 }
 
-/// Measured GPU compute buffer overhead. The Metal benchmark showed ~273 MB
-/// MTL0 + ~33 MB CPU compute = ~306 MB; ggml-vulkan compute buffers are in the
-/// same ballpark. Round up to 512 MB for safety.
-const METAL_COMPUTE_OVERHEAD: u64 = 512 * (1 << 20);
+/// GPU compute buffer overhead. Measured ~306 MB (GPU + CPU compute buffers)
+/// on the original backend; ggml-vulkan compute buffers are in the same
+/// ballpark. Round up to 512 MB for safety.
+const GPU_COMPUTE_OVERHEAD: u64 = 512 * (1 << 20);
 
-/// OS + page cache reservation. The desktop OS (macOS kernel + WindowServer,
-/// Windows DWM, Linux desktop) typically consumes 3-4 GB.
+/// OS + page cache reservation. The desktop OS (Windows DWM, Linux desktop) typically consumes 3-4 GB.
 const OS_RESERVED: u64 = 3 * (1 << 30);
 
 impl MemoryBudget {
@@ -219,7 +217,7 @@ impl MemoryBudget {
 
         let total_committed = gpu_committed
             + kv_cache_bytes
-            + METAL_COMPUTE_OVERHEAD
+            + GPU_COMPUTE_OVERHEAD
             + OS_RESERVED;
 
         let available = total_ram.saturating_sub(total_committed);
@@ -228,7 +226,7 @@ impl MemoryBudget {
             total_ram,
             gpu_committed,
             kv_cache_bytes,
-            metal_overhead: METAL_COMPUTE_OVERHEAD,
+            gpu_runtime_overhead: GPU_COMPUTE_OVERHEAD,
             os_overhead: OS_RESERVED,
             pool_bytes: 0,
             resident_bytes: 0,

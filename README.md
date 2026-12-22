@@ -43,7 +43,7 @@ and solves a placement optimization that assigns every tensor to a tier:
 
 - **GPU (Vulkan)** — Attention layers, norms, embeddings. Fastest access, limited by device-local VRAM.
 - **RAM** — Overflow layers that don't fit in the GPU working set. Accessed via mmap.
-- **NVMe** — Remaining layers loaded on-demand via direct I/O (`F_NOCACHE` + `pread`), prefetched ahead of the forward pass.
+- **NVMe** — Remaining layers loaded on-demand via uncached positional reads (`FILE_FLAG_NO_BUFFERING` on Windows, `pread` + `POSIX_FADV_DONTNEED` on Linux), prefetched ahead of the forward pass.
 
 Hypura selects the best inference mode automatically based on model size, architecture, and available memory:
 
@@ -55,7 +55,7 @@ Pool buffer size, prefetch depth, and memory budgets are computed automatically 
 
 ## Performance
 
-All benchmarks on **M1 Max, 32 GB unified memory, ~5.1 GB/s NVMe sequential read** (macOS/Metal baseline; the Windows/Vulkan port targets feature parity — see [CHANGELOG.md](CHANGELOG.md)).
+All benchmarks on **M1 Max, 32 GB unified memory, ~5.1 GB/s NVMe sequential read** (pre-port reference build; the Windows/Linux Vulkan port targets feature parity and has not been re-benchmarked yet — see [CHANGELOG.md](CHANGELOG.md)).
 
 | Model | Size | GPU | NVMe | Mode | Hypura | llama.cpp | Notes |
 |---|---|---|---|---|---|---|---|
@@ -250,7 +250,7 @@ Hypura is a Cargo workspace with two crates:
 | `scheduler/placement.rs` | LP + greedy tensor placement across GPU/RAM/NVMe tiers |
 | `compute/inference.rs` | Inference engine: `generate_blocking`, `generate_with_nvme_scheduling`, server-oriented `load_model` / `generate_from_loaded` |
 | `compute/nvme_backend.rs` | Custom GGML buffer type, pool-based expert/FFN streaming, neuron cache, eval callback |
-| `platform/` | OS abstraction: aligned alloc, uncached/direct I/O (`F_NOCACHE` / `FILE_FLAG_NO_BUFFERING`), anon mmap (`VirtualAlloc` on Windows), hardware info |
+| `platform/` | OS abstraction: aligned alloc, uncached/direct I/O (`FILE_FLAG_NO_BUFFERING` / `POSIX_FADV_DONTNEED`), anon mmap (`VirtualAlloc` on Windows), hardware info |
 | `server/routes.rs` | Axum HTTP handlers for Ollama-compatible API |
 | `profiler/` | Hardware detection (CPU, GPU, memory bandwidth, NVMe throughput) |
 | `cli/bench.rs` | A/B benchmark harness |
@@ -262,9 +262,9 @@ Hypura is a Cargo workspace with two crates:
 
 No. **Hypura only reads from your SSD during inference — it never writes to it.**
 
-SSD wear is caused by write cycles (program/erase cycles on NAND flash cells). Reads do not degrade flash cells. Hypura's entire NVMe I/O path uses read-only `pread()` calls with `F_NOCACHE` to stream tensor weights from the GGUF file into RAM/GPU memory pools, where all computation happens. The SSD is used as cold storage, not as working memory.
+SSD wear is caused by write cycles (program/erase cycles on NAND flash cells). Reads do not degrade flash cells. Hypura's entire NVMe I/O path uses read-only positional reads to stream tensor weights from the GGUF file into RAM/GPU memory pools, where all computation happens. The SSD is used as cold storage, not as working memory.
 
-The only writes Hypura performs are negligible: benchmark result JSON files (~KB), co-activation statistics (~KB to `~/.hypura/`), and the one-time `hypura optimize` command if you choose to run it. Normal inference generates zero SSD writes. On Windows the direct-I/O path uses `FILE_FLAG_NO_BUFFERING`; on Linux/macOS it uses `F_NOCACHE`/`O_DIRECT`-style uncached reads — both are read-only with respect to the SSD.
+The only writes Hypura performs are negligible: benchmark result JSON files (~KB), co-activation statistics (~KB to `~/.hypura/`), and the one-time `hypura optimize` command if you choose to run it. Normal inference generates zero SSD writes. On Windows the direct-I/O path uses `FILE_FLAG_NO_BUFFERING`; on Linux it uses `pread` with `POSIX_FADV_DONTNEED` page-cache eviction — both are read-only with respect to the SSD.
 
 ## Safety notes
 

@@ -202,6 +202,21 @@ Do not start a phase until the previous phase's acceptance criteria pass.
       "metal|macos|apple|sysctl|apfs|mtl|tcc|f_nocache"` over `src/`,
       `scripts/`, `docs/`, README → zero hits ("unified" reworded to
       "shared" per PLAN §7). AC: grep returns nothing.
+      *Done: PLAN §7 pattern (incl. `xcarchive|\.app|dmg`) → 0 hits over
+      `src/ docs/ README.md` (`scripts/` is gone). Code: `GpuBackend::Metal`,
+      MTL registry fallback, Apple GPU/INT8 spec tables, Apple P/E-core
+      helpers and `hw.model` sysctl, `target_os="macos"` branches in
+      `platform/unix.rs` (F_NOCACHE, MADV_FREE) removed;
+      `is_unified_memory()` now keys on iGPU only; `MemoryBudget.metal_overhead`
+      → `gpu_runtime_overhead`; test fixtures recast as a 24 GB shared-memory
+      APU (same numbers, so assertions unchanged). hypura-sys: redundant
+      `GGML_METAL*=OFF` flags and macOS MoltenVK link branch dropped.
+      Serialized field names (`is_unified`, `has_amx`) kept for profile-JSON
+      compatibility. Docs: wording made platform-neutral; measured figures
+      kept but labelled "pre-port reference hardware" — full rewrite with
+      Vulkan numbers is 7.2.*
+      Tests green on Windows (92 + 2 + 1; the 4 Apple spec-table tests were
+      deleted with the tables); clippy has no errors.
 - [ ] **5.4 Commit the port:** single logical commit(s) with clear messages
       after baseline tag remains intact. AC: `git log` shows baseline tag
       untouched; diff reviewable.

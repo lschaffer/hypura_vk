@@ -454,7 +454,7 @@ pub fn load_model(
     let estimated_committed = gpu_committed_estimate + buffer_bytes + runtime_overhead;
     let headroom: u64 = 4 * (1 << 30);
 
-    // Enforce 90% maximum unified memory limit (leave 10% for macOS OS/system safety)
+    // Enforce 90% maximum shared memory limit (leave 10% for OS/system safety)
     let max_ram_limit = (total_ram as f64 * 0.90) as u64;
     let effective_max_ram = max_ram_limit.min(total_ram.saturating_sub(headroom));
 
@@ -1364,8 +1364,8 @@ pub fn compute_gpu_budget(hw: &HardwareProfile, metadata: &ModelMetadata, contex
 
     let runtime_overhead: u64 = if hw.memory.total_bytes <= 24 * 1024 * 1024 * 1024 {
         // On constrained machines reserve 3.6 GB for GPU compute buffers + safety
-        // margin (Metal-tuned figure kept as conservative baseline; Vulkan runtime
-        // scratch is typically smaller). Keeps large repeating-layer blocks on GPU
+        // margin (conservative baseline; Vulkan runtime scratch is typically
+        // smaller). Keeps large repeating-layer blocks on GPU
         // while letting big tied embeddings spill to CPU.
         3600 * 1024 * 1024
     } else {
@@ -1707,7 +1707,7 @@ pub fn generate_with_nvme_scheduling(
     // eliminating all NVMe I/O for subsequent tokens.
     //
     // Estimate actual committed memory: GPU layers via mmap commit ~60% of their
-    // size on Apple Silicon (demand paging), our buffer commits its full allocation,
+    // size on shared-memory systems (demand paging), our buffer commits its full allocation,
     // plus ~2.5 GB for KV cache + GPU runtime overhead.
     //
     // Keep-resident when: estimated_committed + nvme_bytes fits in RAM with 4 GB
@@ -1791,7 +1791,7 @@ pub fn generate_with_nvme_scheduling(
         memory_budget.total_committed as f64 / 1e9,
         memory_budget.gpu_committed as f64 / 1e9,
         memory_budget.kv_cache_bytes as f64 / 1e9,
-        memory_budget.metal_overhead as f64 / 1e9,
+        memory_budget.gpu_runtime_overhead as f64 / 1e9,
         memory_budget.os_overhead as f64 / 1e9,
         memory_budget.available as f64 / 1e9,
     );
@@ -2177,13 +2177,9 @@ fn total_physical_memory() -> u64 {
 }
 
 fn num_performance_cores() -> i32 {
-    if let Some(p) = crate::platform::sysinfo::performance_cores() {
-        p as i32
-    } else {
-        std::thread::available_parallelism()
-            .map(|n| n.get() as i32)
-            .unwrap_or(4)
-    }
+    std::thread::available_parallelism()
+        .map(|n| n.get() as i32)
+        .unwrap_or(4)
 }
 
 #[cfg(test)]
@@ -2316,9 +2312,9 @@ mod tests {
             profile_version: crate::profiler::types::PROFILE_VERSION,
             timestamp: Utc::now(),
             system: SystemInfo {
-                os: "macos".into(),
-                arch: "aarch64".into(),
-                machine_model: "Mac16,7".into(),
+                os: "linux".into(),
+                arch: "x86_64".into(),
+                machine_model: "Test APU board".into(),
                 total_cores: 14,
             },
             memory: MemoryProfile {
@@ -2328,22 +2324,22 @@ mod tests {
                 is_unified: true,
             },
             gpu: Some(GpuProfile {
-                name: "Apple M4 Pro".into(),
-                vram_bytes: 19069 * 1024 * 1024, // 19069 MiB GPU working set on 24 GB M4 Pro
+                name: "AMD Radeon 890M".into(),
+                vram_bytes: 19069 * 1024 * 1024, // 19069 MiB shared GPU working set on a 24 GB APU
                 bandwidth_bytes_per_sec: 273_000_000_000,
                 fp16_tflops: 20.0,
-                backend: GpuBackend::Metal,
-                is_integrated: false,
+                backend: GpuBackend::Vulkan,
+                is_integrated: true,
             }),
             storage: vec![],
             cpu: CpuProfile {
-                model_name: "Apple M4 Pro".into(),
-                cores_performance: 10,
-                cores_efficiency: 4,
-                has_amx: true,
-                has_neon: true,
-                has_avx512: false,
-                has_avx2: false,
+                model_name: "AMD Ryzen AI 9 HX 370".into(),
+                cores_performance: 14,
+                cores_efficiency: 0,
+                has_amx: false,
+                has_neon: false,
+                has_avx512: true,
+                has_avx2: true,
                 int8_gflops: 1000.0,
             },
         };
@@ -2492,9 +2488,9 @@ mod tests {
             profile_version: crate::profiler::types::PROFILE_VERSION,
             timestamp: Utc::now(),
             system: SystemInfo {
-                os: "macos".into(),
-                arch: "aarch64".into(),
-                machine_model: "Mac16,7".into(),
+                os: "linux".into(),
+                arch: "x86_64".into(),
+                machine_model: "Test APU board".into(),
                 total_cores: 14,
             },
             memory: MemoryProfile {
@@ -2504,22 +2500,22 @@ mod tests {
                 is_unified: true,
             },
             gpu: Some(GpuProfile {
-                name: "Apple M4 Pro".into(),
+                name: "AMD Radeon 890M".into(),
                 vram_bytes: 19069 * 1024 * 1024,
                 bandwidth_bytes_per_sec: 273_000_000_000,
                 fp16_tflops: 20.0,
-                backend: GpuBackend::Metal,
-                is_integrated: false,
+                backend: GpuBackend::Vulkan,
+                is_integrated: true,
             }),
             storage: vec![],
             cpu: CpuProfile {
-                model_name: "Apple M4 Pro".into(),
-                cores_performance: 10,
-                cores_efficiency: 4,
-                has_amx: true,
-                has_neon: true,
-                has_avx512: false,
-                has_avx2: false,
+                model_name: "AMD Ryzen AI 9 HX 370".into(),
+                cores_performance: 14,
+                cores_efficiency: 0,
+                has_amx: false,
+                has_neon: false,
+                has_avx512: true,
+                has_avx2: true,
                 int8_gflops: 1000.0,
             },
         };

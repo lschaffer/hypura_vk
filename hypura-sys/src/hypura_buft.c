@@ -6,7 +6,7 @@
 /*
  * Anonymous memory mapping, platform-abstracted.
  *
- * On POSIX (macOS/Linux): mmap(MAP_ANONYMOUS|MAP_PRIVATE). Pages are lazily
+ * On POSIX (Linux): mmap(MAP_ANONYMOUS|MAP_PRIVATE). Pages are lazily
  * committed on first access, which keeps large virtual reservations from
  * counting against GPU working-set limits (see alloc_buffer below).
  *
@@ -152,7 +152,7 @@ static const char *hypura_buft_get_name(ggml_backend_buffer_type_t buft) {
 
 static ggml_backend_buffer_t hypura_buft_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
     /* Page-align the allocation for direct I/O compatibility.
-     * Use demand-zero anonymous mapping instead of the heap: on macOS unified
+     * Use demand-zero anonymous mapping instead of the heap: on shared
      * memory, mmap pages are lazily committed on first access. This avoids GPU
      * OOM from a large virtual reservation — untouched pages don't count
      * against the GPU working set the same way heap allocations do. Pages

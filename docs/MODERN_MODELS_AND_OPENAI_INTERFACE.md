@@ -3,22 +3,22 @@
 ## 1. Executive Summary
 
 This document details:
-1. **Target Architecture & Hardware**: Performance analysis and placement strategies for 14B–30B class models on Apple Silicon Mac mini Pro (M4 Pro / M5 / M6 with 24GB and 32GB Unified Memory).
+1. **Target Architecture & Hardware**: Performance analysis and placement strategies for 14B–30B class models on 24 GB and 32 GB machines (figures below were measured on the pre-port reference hardware with shared memory; Vulkan dGPU/iGPU numbers are pending re-measurement).
 2. **2026 Modern Model Landscape (14B–30B)**: Evaluation of dense, hybrid SSM/linear attention, and fine-grained Mixture-of-Experts (MoE) models for agentic reasoning and tool calling.
 3. **OpenAI Compatibility Layer**: Architectural design and implementation specifications for exposing standard OpenAI endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/models`) with Server-Sent Events (SSE) streaming alongside existing Ollama endpoints.
 
 ---
 
-## 2. Hardware Profiles: Mac mini Pro 24GB vs 32GB
+## 2. Hardware Profiles: 24GB vs 32GB (pre-port reference)
 
-On Apple Silicon with Unified Memory Architecture (UMA), both CPU and GPU share the same memory pool. However, macOS imposes strict Metal working set limits (`recommendedMaxWorkingSetSize`):
-* **24GB Mac mini (M4 Pro / M5 Pro / M6 Pro)**:
+On shared-memory systems both CPU and GPU draw from the same pool, but the GPU driver caps the usable working set. On discrete GPUs the cap is VRAM itself, and Hypura splits the budget between VRAM and system RAM. Reference-hardware limits:
+* **24GB shared-memory system**:
   * OS & Desktop Overhead: ~2.0 GB - 3.0 GB
-  * Metal Working Set Limit: ~17.8 GB safe GPU buffer
+  * GPU Working Set Limit: ~17.8 GB safe GPU buffer
   * Fast NVMe Read: ~5.0 GB/s - 7.5 GB/s sequential
-* **32GB Mac mini (M4 Pro / M5 Pro / M6 Pro / M2 Max / M3 Max)**:
+* **32GB shared-memory system**:
   * OS & Desktop Overhead: ~2.5 GB - 3.5 GB
-  * Metal Working Set Limit: ~24.5 GB - 26.0 GB safe GPU buffer
+  * GPU Working Set Limit: ~24.5 GB - 26.0 GB safe GPU buffer
   * Fast NVMe Read: ~5.0 GB/s - 7.5 GB/s sequential
 
 ### The 14B–30B "Memory Wall" Challenge

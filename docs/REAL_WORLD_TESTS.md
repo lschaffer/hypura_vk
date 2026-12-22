@@ -1,6 +1,6 @@
 # Real-World Agent Tests & Demos
 
-This document records real-world agentic benchmarks and end-to-end multi-step tool-calling workflows evaluated on **Hypura** running on Apple Silicon.
+This document records real-world agentic benchmarks and end-to-end multi-step tool-calling workflows evaluated on **Hypura** (recorded on the pre-port reference build; not yet repeated on the Vulkan port).
 
 ---
 
@@ -8,7 +8,7 @@ This document records real-world agentic benchmarks and end-to-end multi-step to
 
 ### 1. CumulusAI + Hypura: Gemma 4 26B Checks Datalogger Flash Space
 * **Model:** `gemma4-26b-it-text` (Gemma 4 architecture, Gated Delta Net)
-* **Application:** [CumulusAI](https://thiescloud.com) connected to Hypura on Apple Silicon Mac mini (M4 Pro 24GB Unified RAM).
+* **Application:** [CumulusAI](https://thiescloud.com) connected to Hypura on a Mac mini M4 Pro (24GB shared RAM, pre-port build).
 * **Task:** Autonomous diagnostic check of remote meteorological station datalogger flash storage and telemetry health via cloud APIs.
 * 🎥 **Watch on YouTube:** [https://youtu.be/6BRQYrkONqg](https://youtu.be/6BRQYrkONqg)
 
@@ -24,7 +24,7 @@ This document records real-world agentic benchmarks and end-to-end multi-step to
 
 ### 3. Tealkit + Hypura: Cross-Platform Native Agent Workflow
 * **Model:** `devstral-small-2:24b` (Mistral 3 architecture) with 12k context window.
-* **Application:** [Tealkit](https://github.com/lschaffer/tealkit) running on Windows 11 connected over local LAN to Hypura running on macOS.
+* **Application:** [Tealkit](https://github.com/lschaffer/tealkit) running on Windows 11 connected over local LAN to Hypura (pre-port build).
 * **Task:** End-to-end multi-step agent reasoning and local tool calling.
 * 🎥 **Watch on YouTube:** [https://youtu.be/i28xrFum3KM](https://youtu.be/i28xrFum3KM)
 

@@ -205,7 +205,7 @@ fn test_uncached_reclaim_cycle(
         unsafe { platform::advise_reclaimable(buf, test_bytes) };
 
         // Force page reclaim: allocate + touch a pressure buffer
-        let pressure_size = 2usize << 30; // 2 GB (was 8 GB on 64+ GB macOS boxes)
+        let pressure_size = 2usize << 30; // 2 GB
         let pressure = alloc_aligned(pressure_size);
         if !pressure.is_null() {
             // Touch every page to force the OS to reclaim released pages

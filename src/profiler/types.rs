@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// profiles (new fields, different measurement method). Profiles saved with
 /// another version are treated as stale and re-run.
 ///
-/// - 0: pre-port (macOS/Metal) profiles, which have no version field
+/// - 0: pre-port profiles, which have no version field
 /// - 1: Windows/Linux port (Vulkan backend, split-budget memory, models-dir
 ///      volume benchmarked with uncached reads)
 pub const PROFILE_VERSION: u32 = 1;
@@ -36,7 +36,7 @@ pub struct MemoryProfile {
     pub available_bytes: u64,
     /// Measured via memcpy benchmark (bytes/sec)
     pub bandwidth_bytes_per_sec: u64,
-    /// GPU shares system RAM (Apple Silicon, iGPU/APU); false for discrete GPUs
+    /// GPU shares system RAM (iGPU/APU); false for discrete GPUs
     pub is_unified: bool,
 }
 
@@ -59,7 +59,6 @@ pub struct GpuProfile {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum GpuBackend {
-    Metal,
     Vulkan,
     Cuda,
     Rocm,

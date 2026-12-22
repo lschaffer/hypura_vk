@@ -1,4 +1,4 @@
-//! POSIX backend: macOS / Linux.
+//! POSIX backend (Linux).
 
 use std::io;
 use std::os::unix::io::AsRawFd;
@@ -38,9 +38,9 @@ pub fn open_baseline(path: &Path) -> io::Result<i32> {
     Ok(fd)
 }
 
-/// Open a file bypassing the page cache where the OS supports it
-/// (`F_NOCACHE` on macOS; a plain fd on Linux — Linux callers should also use
-/// [`drop_cache_range`] after reads).
+/// Open a file for streaming reads. Linux has no per-fd cache bypass short of
+/// `O_DIRECT`, so this is a plain fd; callers should use [`drop_cache_range`]
+/// after reads.
 pub fn open_uncached(path: &Path) -> io::Result<i32> {
     open_direct(path)
 }
@@ -51,15 +51,10 @@ pub fn open_direct(path: &Path) -> io::Result<i32> {
     let file = std::fs::File::open(path)?;
     let fd = file.as_raw_fd();
     std::mem::forget(file); // fd stays valid; closed via close_file
-    #[cfg(target_os = "macos")]
-    unsafe {
-        libc::fcntl(fd, libc::F_NOCACHE, 1);
-    }
     Ok(fd)
 }
 
-/// Linux: drop pages we just read from the page cache (no-op on macOS,
-/// which uses F_NOCACHE at open time).
+/// Linux: drop pages we just read from the page cache (advisory).
 pub fn drop_cache_range(_fd: i32, _offset: u64, _len: usize) {
     #[cfg(target_os = "linux")]
     unsafe {
@@ -91,13 +86,10 @@ pub unsafe fn anon_free(ptr: *mut u8, size: usize) {
     }
 }
 
-/// Advise the kernel that a range can be lazily reclaimed
-/// (`MADV_FREE` on macOS, `MADV_DONTNEED` on Linux — MADV_FREE is not
-/// honoured by Linux reclaim the way Hypura needs).
+/// Advise the kernel that a range can be reclaimed (`MADV_DONTNEED`;
+/// `MADV_FREE` is not honoured by Linux reclaim the way Hypura needs).
 pub unsafe fn advise_reclaimable(ptr: *mut u8, size: usize) {
     if !ptr.is_null() {
-        #[cfg(target_os = "macos")]
-        libc::madvise(ptr as *mut libc::c_void, size, libc::MADV_FREE);
         #[cfg(target_os = "linux")]
         libc::madvise(ptr as *mut libc::c_void, size, libc::MADV_DONTNEED);
     }

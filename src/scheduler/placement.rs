@@ -12,7 +12,7 @@ use crate::scheduler::types::*;
 const OS_OVERHEAD: u64 = 2 * (1 << 30); // 2 GiB reserved for the OS kernel + desktop environment
 /// Vulkan runtime overhead: compute buffers, graph splits, command buffers,
 /// staging/descriptor pools. ggml-vulkan allocates far less scratch than
-/// Metal's 3.8 GiB figure; 1.5 GiB is a conservative starting point
+/// the original 3.8 GiB figure; 1.5 GiB is a conservative starting point
 /// (PLAN §4.3 — calibrate with real runs).
 const GPU_RUNTIME_OVERHEAD: u64 = 1536 * 1024 * 1024;
 const SYNC_OVERHEAD_PER_LAYER_US: f64 = 50.0; // 50μs CPU-GPU sync per layer
@@ -222,7 +222,7 @@ fn compute_tier_capacities(
     .min(gpu_max / 4);
 
     // Split-budget vs unified-memory capacity model (PLAN §3.3):
-    // - Unified (iGPU/APU/Apple Silicon): GPU and RAM share one physical pool,
+    // - Unified (iGPU/APU): GPU and RAM share one physical pool,
     //   so the combined GPU+RAM usage must stay under the unified limit.
     // - Discrete GPU: VRAM is a separate pool. The GPU tier is capped at
     //   VRAM − KV headroom − runtime overhead; the RAM tier is capped at
@@ -359,8 +359,8 @@ fn try_sparse_moe_mmap(
     let total_bytes: u64 = tensors.iter().map(|t| t.size_bytes).sum();
     let active_bytes = (total_bytes as f64 * activation_ratio) as u64;
 
-    // For mmap mode to be safe on Apple Silicon Metal, the model's total mapped size
-    // cannot exceed unified limit, otherwise Metal command buffer allocations crash with OOM.
+    // For mmap mode to be safe, the model's total mapped size cannot exceed the
+    // unified limit, otherwise GPU command buffer allocations fail with OOM.
     if total_bytes > caps.unified_limit || active_bytes > caps.unified_limit * 30 / 100 {
         return None;
     }
@@ -405,16 +405,16 @@ fn try_expert_streaming_assign(
         .sum();
 
     // Only use expert-streaming if: non-experts fit in memory AND experts would overflow.
-    // Also: expert buffer virtual allocation must fit in Metal's address space.
-    // On unified memory, Metal sees all process memory — a 30 GB posix_memalign buffer
-    // causes Metal OOM even if physical pages aren't committed. Cap expert buffer at
-    // (gpu_max - non_expert_bytes - 1 GB headroom) to stay within Metal limits.
+    // Also: expert buffer virtual allocation must fit in the GPU's address space.
+    // On shared memory, the GPU driver can account for all process memory — a 30 GB
+    // anonymous buffer can cause GPU OOM even if physical pages aren't committed. Cap
+    // expert buffer at (gpu_max - non_expert_bytes - 1 GB headroom).
     let total = non_expert_bytes + expert_bytes;
     if non_expert_bytes > caps.unified_limit || total <= caps.unified_limit {
         return None; // Either doesn't fit at all, or everything fits (use keep-resident)
     }
 
-    // With the pool buffer, Metal only sees the small pool (~1 GB), not the full expert
+    // With the pool buffer, the GPU only sees the small pool (~1 GB), not the full expert
     // tensor size. Check that non-expert tensors + pool overhead fit in GPU budget.
     // Pool size is approximately 14 slots × largest fused tensor size.
     // Conservative estimate: pool ≈ 1.5 GB.
@@ -1152,7 +1152,7 @@ mod tests {
                 vram_bytes: 16 << 30,
                 bandwidth_bytes_per_sec: 200_000_000_000,
                 fp16_tflops: 0.0,
-                backend: GpuBackend::Metal,
+                backend: GpuBackend::Vulkan,
                 is_integrated: false,
             }),
             memory: MemoryProfile {
@@ -1338,9 +1338,9 @@ mod tests {
             profile_version: crate::profiler::types::PROFILE_VERSION,
             timestamp: chrono::Utc::now(),
             system: crate::profiler::types::SystemInfo {
-                os: "macos".into(),
-                arch: "aarch64".into(),
-                machine_model: "Mac16,7".into(),
+                os: "linux".into(),
+                arch: "x86_64".into(),
+                machine_model: "Test APU board".into(),
                 total_cores: 14,
             },
             memory: crate::profiler::types::MemoryProfile {
@@ -1350,22 +1350,22 @@ mod tests {
                 is_unified: true,
             },
             gpu: Some(crate::profiler::types::GpuProfile {
-                name: "Apple M4 Pro".into(),
+                name: "AMD Radeon 890M".into(),
                 vram_bytes: 19069 * 1024 * 1024,
                 bandwidth_bytes_per_sec: 273_000_000_000,
                 fp16_tflops: 20.0,
-                backend: crate::profiler::types::GpuBackend::Metal,
-                is_integrated: false,
+                backend: crate::profiler::types::GpuBackend::Vulkan,
+                is_integrated: true,
             }),
             storage: vec![],
             cpu: crate::profiler::types::CpuProfile {
-                model_name: "Apple M4 Pro".into(),
-                cores_performance: 10,
-                cores_efficiency: 4,
-                has_amx: true,
-                has_neon: true,
-                has_avx512: false,
-                has_avx2: false,
+                model_name: "AMD Ryzen AI 9 HX 370".into(),
+                cores_performance: 14,
+                cores_efficiency: 0,
+                has_amx: false,
+                has_neon: false,
+                has_avx512: true,
+                has_avx2: true,
                 int8_gflops: 1000.0,
             },
         };

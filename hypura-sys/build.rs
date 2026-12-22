@@ -121,8 +121,6 @@ fn main() {
         .arg("-DLLAMA_BUILD_APP=OFF")
         .arg("-DLLAMA_OPENSSL=OFF")
         .arg("-DLLAMA_CURL=OFF")
-        .arg("-DGGML_METAL=OFF")
-        .arg("-DGGML_METAL_EMBED_LIBRARY=OFF")
         .arg("-DGGML_VULKAN=ON")
         .arg("-DGGML_CPU=ON")
         .arg("-DGGML_NATIVE=OFF")
@@ -183,12 +181,6 @@ fn main() {
     // GPU backend library produced by the Vulkan backend build
     println!("cargo:rustc-link-lib=static=ggml-vulkan");
 
-    #[cfg(target_os = "macos")]
-    {
-        // Vulkan loader (libvulkan.dylib from the macOS Vulkan SDK) + MoltenVK
-        println!("cargo:rustc-link-lib=dylib=vulkan");
-        println!("cargo:rustc-link-lib=dylib=MoltenVK");
-    }
     #[cfg(target_os = "linux")]
     {
         // libvulkan.so.1 from distro packages or the Linux Vulkan SDK

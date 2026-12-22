@@ -1,10 +1,10 @@
 //! Platform abstraction layer for OS-specific primitives.
 //!
-//! Everything that used to be `posix_memalign` / `pread` / `fcntl(F_NOCACHE)` /
-//! `mmap(MAP_ANON)` / `madvise(MADV_FREE)` / `sysctl` lives behind this module.
-//! The public API is identical on all platforms; only the backends differ.
+//! All aligned allocation, positional/uncached file I/O, anonymous mappings
+//! and page-reclaim hints live behind this module. The public API is
+//! identical on all platforms; only the backends differ.
 //!
-//! - `unix.rs`    — POSIX backend (macOS / Linux)
+//! - `unix.rs`    — POSIX backend (Linux)
 //! - `windows.rs` — Win32 backend (FILE_FLAG_NO_BUFFERING, VirtualAlloc, …)
 //!
 //! File handles: [`open_uncached`] / [`open_direct`] / [`open_baseline`] all
@@ -13,11 +13,11 @@
 //!
 //! Semantics per platform:
 //!
-//! | helper            | macOS / Linux                     | Windows                              |
-//! |-------------------|-----------------------------------|--------------------------------------|
-//! | `open_baseline`   | plain `open`                      | plain `CreateFileW`                  |
-//! | `open_uncached`   | `F_NOCACHE` (macOS) / plain (Linux)| `FILE_FLAG_SEQUENTIAL_SCAN` (buffered)|
-//! | `open_direct`     | `F_NOCACHE` (macOS) / plain (Linux)| `FILE_FLAG_NO_BUFFERING` (aligned!)  |
+//! | helper            | Linux                             | Windows                               |
+//! |-------------------|-----------------------------------|---------------------------------------|
+//! | `open_baseline`   | plain `open`                      | plain `CreateFileW`                   |
+//! | `open_uncached`   | plain `open` + `drop_cache_range` | `FILE_FLAG_SEQUENTIAL_SCAN` (buffered)|
+//! | `open_direct`     | plain `open` + `drop_cache_range` | `FILE_FLAG_NO_BUFFERING` (aligned!)   |
 //!
 //! On Windows, `open_direct` requires sector-aligned offsets, sizes and
 //! buffers; `open_uncached` accepts arbitrary offsets (uses the page cache,

@@ -1,17 +1,17 @@
 # Hypura Memory Sizing & Context Window Guide
 
-This guide details the relationship between **Model Weights**, **KV-Cache**, and **Unified Memory Allocation** on Apple Silicon (M-series) Macs running Hypura.
+This guide details the relationship between **Model Weights**, **KV-Cache**, and **Memory Allocation** on machines running Hypura. The worked example below uses a 24 GB shared-memory system (integrated GPU, or the pre-port reference hardware); on a discrete GPU the weights + KV-cache column must fit VRAM, and anything that doesn't spills to system RAM.
 
 ---
 
-## 1. Unified RAM Architecture Overview
+## 1. Memory Architecture Overview
 
-On macOS Apple Silicon Macs, the CPU and Metal GPU share a single pool of unified RAM. Memory consumption during inference is divided into:
+On shared-memory systems (iGPU/APU) the CPU and GPU draw from a single pool of system RAM; on discrete GPUs, weights and KV cache live in VRAM first and overflow into RAM. Memory consumption during inference is divided into:
 
 1. **Model Weights:** The quantized layer tensors offloaded to the GPU/RAM (e.g. 12.3 GB for Gemma 4 19.9B/26B in Q4K).
 2. **KV-Cache:** Attention key-value state allocated per token in the active context window.
-3. **Compute Buffers & Metal Runtime:** Temporary scratch buffers for forward passes (~500 MB – 800 MB).
-4. **macOS System & Background Apps:** Base OS reservation (~2.0 GB – 2.5 GB).
+3. **Compute Buffers & GPU Runtime:** Temporary scratch buffers for forward passes (~500 MB – 800 MB).
+4. **OS & Background Apps:** Base OS reservation (~2.0 GB – 2.5 GB).
 
 ---
 
@@ -27,9 +27,9 @@ $$\text{KV Bytes per Token} = 2 \times 30 \times 8 \times 176 \times 2 = 168{,}9
 
 ---
 
-## 3. Context Window Memory Sizing (24 GB Unified RAM)
+## 3. Context Window Memory Sizing (24 GB Shared RAM)
 
-The table below illustrates memory allocations for **Gemma 4 19.9B/26B (Q4K, 12.3 GB weights)** on a **24 GB Unified RAM** Mac:
+The table below illustrates memory allocations for **Gemma 4 19.9B/26B (Q4K, 12.3 GB weights)** on a **24 GB shared-memory** system:
 
 | Context Window ($n_{\text{ctx}}$) | KV-Cache Memory | Model + Compute Overhead | Total System + Hypura RAM | Free RAM Remaining | Hardware Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -38,7 +38,7 @@ The table below illustrates memory allocations for **Gemma 4 19.9B/26B (Q4K, 12.
 | **16k (16,384 tokens)** | ~2.70 GB | ~12.9 GB | **~18.1 GB** | **~5.9 GB Free** | 100% GPU / Fast |
 | **32k (32,768 tokens)** | ~5.40 GB | ~12.9 GB | **~20.8 GB** | **~3.2 GB Free** | 100% GPU / Fast |
 
-*(Includes ~2.5 GB baseline for macOS and running background processes)*
+*(Includes ~2.5 GB baseline for the OS and running background processes)*
 
 ---
 
