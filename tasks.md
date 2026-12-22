@@ -198,7 +198,7 @@ Do not start a phase until the previous phase's acceptance criteria pass.
       `cmake` build-dep dropped from `hypura-sys` (build.rs drives CMake
       directly). `cargo build --release` clean; tests green on Windows
       (96 + 2 + 1).*
-- [ ] **5.3 Code/comment sweep:** `grep -riE
+- [x] **5.3 Code/comment sweep:** `grep -riE
       "metal|macos|apple|sysctl|apfs|mtl|tcc|f_nocache"` over `src/`,
       `scripts/`, `docs/`, README → zero hits ("unified" reworded to
       "shared" per PLAN §7). AC: grep returns nothing.
@@ -214,12 +214,15 @@ Do not start a phase until the previous phase's acceptance criteria pass.
       Serialized field names (`is_unified`, `has_amx`) kept for profile-JSON
       compatibility. Docs: wording made platform-neutral; measured figures
       kept but labelled "pre-port reference hardware" — full rewrite with
-      Vulkan numbers is 7.2.*
-      Tests green on Windows (92 + 2 + 1; the 4 Apple spec-table tests were
-      deleted with the tables); clippy has no errors.
-- [ ] **5.4 Commit the port:** single logical commit(s) with clear messages
+      Vulkan numbers is 7.2. Tests green on Windows (92 + 2 + 1; the 4
+      Apple spec-table tests were deleted with the tables); clippy has no
+      errors (58 pre-existing style warnings, left for 6.1).*
+- [x] **5.4 Commit the port:** single logical commit(s) with clear messages
       after baseline tag remains intact. AC: `git log` shows baseline tag
       untouched; diff reviewable.
+      *Done: Phase 5 landed as `7c647c9` (artifacts + Cargo.toml) and
+      `5100324` (code/doc sweep); `pre-vulkan-port` still at `f405750`, an
+      ancestor of HEAD.*
 
 ## Phase 6 — Build verification
 
