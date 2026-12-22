@@ -6,6 +6,5 @@ description = "FFI bindings to llama.cpp for hypura"
 links = "llama"
 
 [build-dependencies]
-cmake = "0.1"
 cc = "1"
 bindgen = "0.71"

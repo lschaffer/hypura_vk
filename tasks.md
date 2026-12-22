@@ -185,12 +185,19 @@ Do not start a phase until the previous phase's acceptance criteria pass.
 
 ## Phase 5 — macOS removal sweep
 
-- [ ] **5.1 Delete macOS artifacts:** `mac-app/`,
+- [x] **5.1 Delete macOS artifacts:** `mac-app/`,
       `scripts/create_xcarchive.sh`, `scripts/package_dmg.sh`,
       `scripts/package_macos_app.sh`, `docs/MACOS_APP_AND_CLI_GUIDE.md`.
       AC: none of these paths exist.
-- [ ] **5.2 Cargo.toml audit:** no macOS-only deps/targets/sections remain
+      *Done: all five removed (plus `hypura-sys/build.rs.macos.bak`);
+      `scripts/` and `mac-app/` no longer exist.*
+- [x] **5.2 Cargo.toml audit:** no macOS-only deps/targets/sections remain
       (add `windows-sys` if adopted in Phase 1). AC: `cargo build` clean.
+      *Done: `libc` moved under `[target.'cfg(unix)'.dependencies]` (only
+      `platform/` uses it); `windows-sys` under `cfg(windows)`; unused
+      `cmake` build-dep dropped from `hypura-sys` (build.rs drives CMake
+      directly). `cargo build --release` clean; tests green on Windows
+      (96 + 2 + 1).*
 - [ ] **5.3 Code/comment sweep:** `grep -riE
       "metal|macos|apple|sysctl|apfs|mtl|tcc|f_nocache"` over `src/`,
       `scripts/`, `docs/`, README → zero hits ("unified" reworded to
