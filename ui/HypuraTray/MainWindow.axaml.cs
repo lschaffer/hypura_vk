@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 
 namespace HypuraTray;
@@ -273,7 +274,23 @@ public partial class MainWindow : Window
         SelectByText(KvCombo, string.IsNullOrEmpty(s.KvQuant) ? "auto" : s.KvQuant);
         IdleBox.Value = s.IdleTimeout;
         ModelsDirBox.Text = s.ModelsDir;
+        var modelsDir = s.ResolveModelsDir();
+        ResolvedModelsDirText.Text = modelsDir == "" ? "Using: ~/.ollama/models only" : "Using: " + modelsDir;
         AutoStartBox.IsChecked = s.AutoStartServer;
+    }
+
+    async void OnBrowseModelsDir(object? sender, RoutedEventArgs e)
+    {
+        var current = ModelsDirBox.Text?.Trim();
+        if (string.IsNullOrEmpty(current))
+            current = _app.Settings.ResolveModelsDir();
+        var options = new FolderPickerOpenOptions { Title = "Select models directory", AllowMultiple = false };
+        if (!string.IsNullOrEmpty(current) && Directory.Exists(current))
+            options.SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(current);
+
+        var picked = await StorageProvider.OpenFolderPickerAsync(options);
+        if (picked.Count > 0 && picked[0].TryGetLocalPath() is { } path)
+            ModelsDirBox.Text = path;
     }
 
     async void OnSaveSettings(object? sender, RoutedEventArgs e)

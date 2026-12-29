@@ -66,4 +66,17 @@ public sealed class TraySettings
         }
         return "hypura.exe";
     }
+
+    /// <summary>
+    /// Explicit setting, else a <c>models</c> folder next to hypura.exe (what
+    /// `hypura list` finds when run from there), else none.
+    /// </summary>
+    public string ResolveModelsDir()
+    {
+        if (!string.IsNullOrWhiteSpace(ModelsDir))
+            return ModelsDir;
+        var exeDir = Path.GetDirectoryName(Path.GetFullPath(ResolveHypuraPath()));
+        var besideExe = exeDir == null ? null : Path.Combine(exeDir, "models");
+        return besideExe != null && Directory.Exists(besideExe) ? besideExe : "";
+    }
 }
