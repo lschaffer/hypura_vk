@@ -48,3 +48,7 @@ compute_metal_hits.txt
 docs/*.png
 docs/*.txt
 docs/client_log.txt
+
+# Tray app build output
+ui/**/bin/
+ui/**/obj/

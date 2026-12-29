@@ -145,6 +145,18 @@ hypura serve ./model.gguf
 #   OpenAI API: /v1/models, /v1/chat/completions, /v1/completions
 ```
 
+### Windows tray app (preview)
+
+`ui/HypuraTray` is a small Avalonia (.NET 10) tray app that starts
+`hypura serve` on port 6000 and shows a dashboard, a models/profile editor and
+settings. It uses `hypura.exe` next to itself, else the repo's
+`target\release\hypura.exe`.
+
+```sh
+cargo build --release
+dotnet run -c Release --project ui/HypuraTray
+```
+
 ### Supported API Endpoints
 
 | Endpoint | Standard | Description |

@@ -1,0 +1,156 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="HypuraTray.MainWindow"
+        Title="Hypura"
+        Width="640" Height="560" MinWidth="520" MinHeight="460"
+        WindowStartupLocation="CenterScreen">
+
+  <Window.Styles>
+    <Style Selector="TextBlock.label">
+      <Setter Property="Foreground" Value="Gray" />
+      <Setter Property="Margin" Value="0,0,16,6" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.value">
+      <Setter Property="Margin" Value="0,0,0,6" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.status">
+      <Setter Property="Foreground" Value="Gray" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </Window.Styles>
+
+  <TabControl x:Name="Tabs" Margin="8">
+
+    <!-- Dashboard -->
+    <TabItem Header="Dashboard">
+      <ScrollViewer>
+        <StackPanel Margin="8" Spacing="12">
+          <TextBlock x:Name="ServerStateText" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+            <TextBlock Classes="label" Grid.Row="0" Text="Model" />
+            <TextBlock Classes="value" Grid.Row="0" Grid.Column="1" x:Name="ModelText" />
+            <TextBlock Classes="label" Grid.Row="1" Text="Architecture" />
+            <TextBlock Classes="value" Grid.Row="1" Grid.Column="1" x:Name="ArchText" />
+            <TextBlock Classes="label" Grid.Row="2" Text="Inference mode" />
+            <TextBlock Classes="value" Grid.Row="2" Grid.Column="1" x:Name="ModeText" />
+            <TextBlock Classes="label" Grid.Row="3" Text="Context" />
+            <TextBlock Classes="value" Grid.Row="3" Grid.Column="1" x:Name="CtxText" />
+            <TextBlock Classes="label" Grid.Row="4" Text="GPU layers" />
+            <TextBlock Classes="value" Grid.Row="4" Grid.Column="1" x:Name="GpuLayersText" />
+            <TextBlock Classes="label" Grid.Row="5" Text="Speed" />
+            <TextBlock Classes="value" Grid.Row="5" Grid.Column="1" x:Name="SpeedText" />
+            <TextBlock Classes="label" Grid.Row="6" Text="Expert cache hit rate" />
+            <TextBlock Classes="value" Grid.Row="6" Grid.Column="1" x:Name="CacheText" />
+            <TextBlock Classes="label" Grid.Row="7" Text="Idle" />
+            <TextBlock Classes="value" Grid.Row="7" Grid.Column="1" x:Name="IdleText" />
+          </Grid>
+
+          <TextBlock Text="Tier placement" FontWeight="SemiBold" />
+          <Grid ColumnDefinitions="60,*,170" RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+            <TextBlock Classes="label" Grid.Row="0" Text="GPU" />
+            <ProgressBar Grid.Row="0" Grid.Column="1" x:Name="GpuBar" Maximum="100" Foreground="#2EA043" />
+            <TextBlock Classes="value" Grid.Row="0" Grid.Column="2" x:Name="GpuBarText" Margin="12,0,0,0" />
+            <TextBlock Classes="label" Grid.Row="1" Text="RAM" />
+            <ProgressBar Grid.Row="1" Grid.Column="1" x:Name="RamBar" Maximum="100" Foreground="#1F77B4" />
+            <TextBlock Classes="value" Grid.Row="1" Grid.Column="2" x:Name="RamBarText" Margin="12,0,0,0" />
+            <TextBlock Classes="label" Grid.Row="2" Text="NVMe" />
+            <ProgressBar Grid.Row="2" Grid.Column="1" x:Name="NvmeBar" Maximum="100" Foreground="#E09F1F" />
+            <TextBlock Classes="value" Grid.Row="2" Grid.Column="2" x:Name="NvmeBarText" Margin="12,0,0,0" />
+          </Grid>
+
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="UnloadButton" Content="Unload model" Click="OnUnload" />
+            <Button x:Name="StartButton" Content="Start server" Click="OnStart" />
+            <Button x:Name="StopButton" Content="Stop server" Click="OnStop" />
+            <Button Content="Open log" Click="OnOpenLog" />
+          </StackPanel>
+          <TextBlock x:Name="DashboardMessage" Classes="status" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
+    <!-- Models + per-model profiles -->
+    <TabItem Header="Models">
+      <Grid ColumnDefinitions="*,16,*" RowDefinitions="*,Auto" Margin="8">
+        <DockPanel Grid.Column="0">
+          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+            <Button Content="Refresh" Click="OnRefreshModels" />
+          </StackPanel>
+          <ListBox x:Name="ModelsList" SelectionChanged="OnModelSelected" />
+        </DockPanel>
+
+        <StackPanel Grid.Column="2" Spacing="8">
+          <TextBlock Text="Profile" FontWeight="SemiBold" />
+          <TextBlock x:Name="ProfileModelText" Classes="status" Text="Select a model" />
+          <TextBlock Text="Context size (empty = server default)" />
+          <TextBox x:Name="ProfileCtxBox" PlaceholderText="e.g. 16384" />
+          <TextBlock Text="KV cache quantization" />
+          <ComboBox x:Name="ProfileKvCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
+            <ComboBoxItem>auto</ComboBoxItem>
+            <ComboBoxItem>f16</ComboBoxItem>
+            <ComboBoxItem>q8_0</ComboBoxItem>
+            <ComboBoxItem>q4_0</ComboBoxItem>
+          </ComboBox>
+          <TextBlock Text="Reasoning effort" />
+          <ComboBox x:Name="ProfileEffortCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
+            <ComboBoxItem>default</ComboBoxItem>
+            <ComboBoxItem>off</ComboBoxItem>
+            <ComboBoxItem>low</ComboBoxItem>
+            <ComboBoxItem>medium</ComboBoxItem>
+            <ComboBoxItem>high</ComboBoxItem>
+          </ComboBox>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="SaveProfileButton" Content="Save profile" Click="OnSaveProfile" />
+            <Button x:Name="DeleteProfileButton" Content="Delete profile" Click="OnDeleteProfile" />
+          </StackPanel>
+          <TextBlock Classes="status" Text="Profiles apply the next time the model loads." />
+        </StackPanel>
+
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="ModelsMessage" Classes="status" Margin="0,8,0,0" />
+      </Grid>
+    </TabItem>
+
+    <!-- Settings -->
+    <TabItem Header="Settings">
+      <ScrollViewer>
+        <StackPanel Margin="8" Spacing="8">
+          <TextBlock Text="hypura.exe (empty = auto-detect)" />
+          <TextBox x:Name="HypuraPathBox" />
+          <TextBlock x:Name="ResolvedPathText" Classes="status" />
+          <TextBlock Text="Port" />
+          <NumericUpDown x:Name="PortBox" Minimum="1" Maximum="65535" Increment="1" FormatString="0" />
+          <TextBlock Text="Default context" />
+          <ComboBox x:Name="ContextCombo" HorizontalAlignment="Stretch">
+            <ComboBoxItem>4096</ComboBoxItem>
+            <ComboBoxItem>8192</ComboBoxItem>
+            <ComboBoxItem>16384</ComboBoxItem>
+            <ComboBoxItem>32768</ComboBoxItem>
+            <ComboBoxItem>65536</ComboBoxItem>
+            <ComboBoxItem>131072</ComboBoxItem>
+          </ComboBox>
+          <TextBlock Text="KV cache quantization" />
+          <ComboBox x:Name="KvCombo" HorizontalAlignment="Stretch">
+            <ComboBoxItem>auto</ComboBoxItem>
+            <ComboBoxItem>f16</ComboBoxItem>
+            <ComboBoxItem>q8_0</ComboBoxItem>
+            <ComboBoxItem>q4_0</ComboBoxItem>
+          </ComboBox>
+          <TextBlock Text="Idle timeout in seconds (0 = never unload)" />
+          <NumericUpDown x:Name="IdleBox" Minimum="0" Maximum="86400" Increment="60" FormatString="0" />
+          <TextBlock Text="Models directory (empty = ~/.ollama/models)" />
+          <TextBox x:Name="ModelsDirBox" />
+          <CheckBox x:Name="AutoStartBox" Content="Start the server when the tray starts" />
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+            <Button Content="Save &amp; restart server" Click="OnSaveSettings" />
+          </StackPanel>
+          <TextBlock x:Name="SettingsMessage" Classes="status" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+  </TabControl>
+</Window>

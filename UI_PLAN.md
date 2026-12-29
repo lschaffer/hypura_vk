@@ -116,6 +116,14 @@ rule) live behind an `IPlatformHost` interface so a Linux implementation
   start); recovery restarts on crash; GPU used (per U2.0 outcome).
 
 ### Phase U3 — Tray app (Avalonia, .NET 10) `ui/HypuraTray/`
+
+*MVP landed (Avalonia 12.2.2, net10.0, not AOT): tray icon with state
+colours + menu, single instance, `hypura serve` child in a KILL_ON_JOB_CLOSE
+Job Object with log at `%LOCALAPPDATA%\Hypura\logs\hypura.log`, external
+instance detection, Dashboard (no prefill progress/ETA yet), Models list +
+profile editor (no pull/delete yet), Settings saved to
+`%LOCALAPPDATA%\Hypura\tray.json` (no Allow LAN / firewall). Log opens in
+Notepad instead of a log window. Not yet: HKCU Run, service mode, PATH.*
 - [ ] **U3.1 Shell:** single-instance tray app, icon states (running /
       stopped / loading / error), context menu matching §1, double-click →
       Dashboard. Launch at login via HKCU `Run`.
