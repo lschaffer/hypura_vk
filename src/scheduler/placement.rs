@@ -269,16 +269,7 @@ fn compute_tier_capacities(
 }
 
 fn estimate_kv_bytes(metadata: &ModelMetadata, context_length: u32) -> u64 {
-    if metadata.num_heads == 0 || metadata.embedding_dim == 0 {
-        return 0;
-    }
-    let head_dim = metadata.embedding_dim as u64 / metadata.num_heads as u64;
-    // 2 (key+value) * layers * kv_heads * head_dim * 2 (FP16 bytes) * context
-    2 * metadata.num_layers as u64
-        * metadata.num_kv_heads as u64
-        * head_dim
-        * 2
-        * context_length as u64
+    metadata.kv_bytes_f16(context_length)
 }
 
 struct ScoredTensor {
@@ -938,7 +929,9 @@ fn compute_kv_cache_plan(
     caps: &TierCapacities,
     kv_quant_override: Option<KvQuantization>,
 ) -> KvCachePlan {
-    let kv_per_token_fp16 = estimate_kv_bytes(metadata, 1);
+    // Averaged over the context so sliding-window layers (capped cache) count correctly.
+    let total_fp16_kv = estimate_kv_bytes(metadata, context_length);
+    let kv_per_token_fp16 = total_fp16_kv.div_ceil(context_length.max(1) as u64);
     if kv_per_token_fp16 == 0 {
         return KvCachePlan {
             hot_window_tokens: context_length,
@@ -950,8 +943,6 @@ fn compute_kv_cache_plan(
             kv_quantization: None,
         };
     }
-
-    let total_fp16_kv = kv_per_token_fp16 * context_length as u64;
 
     // Use explicit override if provided; otherwise auto-select based on context and headroom
     let kv_quantization = kv_quant_override.or_else(|| {
@@ -1153,6 +1144,7 @@ mod tests {
             is_moe: false,
             num_experts: None,
             num_experts_used: None,
+            kv_layout: None,
         }
     }
 

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::model::gguf::GgufFile;
+use crate::model::gguf::{GgufFile, GgufValue};
 
 /// Unified model metadata extracted from any supported format.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -17,9 +17,45 @@ pub struct ModelMetadata {
     pub is_moe: bool,
     pub num_experts: Option<u32>,
     pub num_experts_used: Option<u32>,
+    /// Per-token KV footprint split into full-attention and sliding-window
+    /// layers. `None` when the model has no sliding-window attention (or the
+    /// pattern can't be determined), in which case callers fall back to the
+    /// uniform `layers * kv_heads * head_dim` estimate.
+    #[serde(default)]
+    pub kv_layout: Option<KvLayout>,
+}
+
+/// F16 KV bytes per context token, split by attention type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KvLayout {
+    pub full_bytes_per_token: u64,
+    pub swa_bytes_per_token: u64,
+    pub sliding_window: u32,
+}
+
+impl KvLayout {
+    /// F16 KV cache bytes at `context_length`. llama.cpp sizes the SWA cache at
+    /// `n_swa + n_ubatch` cells; 512 covers the largest ubatch Hypura uses.
+    pub fn kv_bytes(&self, context_length: u32) -> u64 {
+        let swa_cells = context_length.min(self.sliding_window.saturating_add(512)) as u64;
+        self.full_bytes_per_token * context_length as u64 + self.swa_bytes_per_token * swa_cells
+    }
 }
 
 impl ModelMetadata {
+    /// F16 KV cache bytes for `context_length` tokens across all layers.
+    pub fn kv_bytes_f16(&self, context_length: u32) -> u64 {
+        if let Some(layout) = self.kv_layout {
+            return layout.kv_bytes(context_length);
+        }
+        if self.num_heads == 0 || self.embedding_dim == 0 {
+            return 0;
+        }
+        let head_dim = self.embedding_dim as u64 / self.num_heads as u64;
+        // 2 (key+value) * layers * kv_heads * head_dim * 2 (FP16 bytes) * context
+        2 * self.num_layers as u64 * self.num_kv_heads as u64 * head_dim * 2 * context_length as u64
+    }
+
     /// Extract metadata from a parsed GGUF file.
     pub fn from_gguf(gguf: &GgufFile) -> anyhow::Result<Self> {
         let arch = gguf
@@ -82,6 +118,8 @@ impl ModelMetadata {
         // Estimate parameter count from tensor sizes and quantization
         let parameter_count = estimate_parameters(gguf);
 
+        let kv_layout = detect_kv_layout(gguf, &arch, num_layers, num_heads, embedding_dim);
+
         Ok(Self {
             architecture: arch,
             parameter_count,
@@ -95,8 +133,84 @@ impl ModelMetadata {
             is_moe,
             num_experts,
             num_experts_used,
+            kv_layout,
         })
     }
+}
+
+/// Derive the sliding-window KV layout from GGUF metadata (Gemma 3/4 style
+/// interleaved local/global attention). Returns `None` for models without SWA.
+fn detect_kv_layout(
+    gguf: &GgufFile,
+    arch: &str,
+    num_layers: u32,
+    num_heads: u32,
+    embedding_dim: u32,
+) -> Option<KvLayout> {
+    let sliding_window = gguf
+        .get_u32(&format!("{arch}.attention.sliding_window"))
+        .filter(|&w| w > 0)?;
+    if num_layers == 0 || num_heads == 0 {
+        return None;
+    }
+    let n = num_layers as usize;
+
+    // Which layers use the sliding window: explicit bool array (Gemma 4), an
+    // integer period where every Nth layer is global, or Gemma 3's fixed 6.
+    let pattern_key = format!("{arch}.attention.sliding_window_pattern");
+    let is_swa: Vec<bool> = match gguf.get_metadata(&pattern_key) {
+        Some(GgufValue::Array(items)) => items
+            .iter()
+            .map(|v| match v {
+                GgufValue::Bool(b) => Some(*b),
+                other => other.as_u32().map(|x| x != 0),
+            })
+            .collect::<Option<Vec<_>>>()?,
+        Some(v) => {
+            let period = v.as_u32().filter(|&p| p > 0)? as usize;
+            (0..n).map(|il| (il + 1) % period != 0).collect()
+        }
+        None if arch == "gemma3" => (0..n).map(|il| (il + 1) % 6 != 0).collect(),
+        None => return None,
+    };
+    if is_swa.len() != n {
+        return None;
+    }
+
+    let kv_heads_key = format!("{arch}.attention.head_count_kv");
+    let kv_heads: Vec<u64> = match gguf.get_u32(&kv_heads_key) {
+        Some(h) => vec![h as u64; n],
+        None => gguf
+            .get_u32_array(&kv_heads_key)
+            .filter(|a| a.len() == n)
+            .map(|a| a.into_iter().map(u64::from).collect())
+            .unwrap_or_else(|| vec![num_heads as u64; n]),
+    };
+
+    let default_head = (embedding_dim / num_heads) as u64;
+    let key = |k: &str| {
+        gguf.get_u32(&format!("{arch}.attention.{k}"))
+            .map(u64::from)
+    };
+    let k_full = key("key_length").unwrap_or(default_head);
+    let v_full = key("value_length").unwrap_or(k_full);
+    let k_swa = key("key_length_swa").unwrap_or(k_full);
+    let v_swa = key("value_length_swa").unwrap_or(v_full);
+
+    let mut layout = KvLayout {
+        full_bytes_per_token: 0,
+        swa_bytes_per_token: 0,
+        sliding_window,
+    };
+    for (il, &swa) in is_swa.iter().enumerate() {
+        // F16: 2 bytes per element.
+        if swa {
+            layout.swa_bytes_per_token += kv_heads[il] * (k_swa + v_swa) * 2;
+        } else {
+            layout.full_bytes_per_token += kv_heads[il] * (k_full + v_full) * 2;
+        }
+    }
+    Some(layout)
 }
 
 fn detect_quantization(gguf: &GgufFile) -> Option<String> {
@@ -120,4 +234,26 @@ fn estimate_parameters(gguf: &GgufFile) -> u64 {
         .iter()
         .map(|t| t.dimensions.iter().product::<u64>())
         .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swa_layout_caps_sliding_layers_at_window() {
+        // Gemma 4 12B shape: 8 global + 40 sliding-window layers.
+        let layout = KvLayout {
+            full_bytes_per_token: 8 * (512 + 512) * 2,
+            swa_bytes_per_token: 40 * 8 * (256 + 256) * 2,
+            sliding_window: 1024,
+        };
+        let at_8k = layout.kv_bytes(8192);
+        // 128 MiB global + 320 KiB/token * 1536 SWA cells = 608 MiB.
+        assert_eq!(at_8k, 128 * (1 << 20) + 480 * (1 << 20));
+        // SWA part stops growing past the window; only global layers scale.
+        assert_eq!(layout.kv_bytes(16384) - at_8k, 128 * (1 << 20));
+        // Short contexts don't reserve the full window.
+        assert_eq!(layout.kv_bytes(512), 512 * (16384 + 327680));
+    }
 }

@@ -205,6 +205,7 @@ mod tests {
             is_moe: false,
             num_experts: None,
             num_experts_used: None,
+            kv_layout: None,
         };
 
         let kv = estimate_kv_per_token(&metadata);

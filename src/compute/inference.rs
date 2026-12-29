@@ -32,6 +32,9 @@ pub struct InferenceConfig {
     pub n_batch: u32,
     pub n_threads: i32,
     pub sampling: SamplingParams,
+    /// Let llama.cpp run large-batch matmuls of CPU-resident layers on the GPU,
+    /// streaming weights over PCIe (experimental; see `should_op_offload_partial`).
+    pub op_offload_partial: bool,
 }
 
 impl Default for InferenceConfig {
@@ -41,8 +44,61 @@ impl Default for InferenceConfig {
             n_batch: 512,
             n_threads: num_performance_cores(),
             sampling: SamplingParams::default(),
+            op_offload_partial: false,
         }
     }
+}
+
+/// Hybrid linear-attention / recurrent architectures (Qwen 3.5/3.8, Mamba, ...).
+pub fn is_linear_attn_hybrid(architecture: &str) -> bool {
+    let arch_lower = architecture.to_lowercase();
+    arch_lower.contains("qwen35")
+        || arch_lower.contains("qwen3next")
+        || arch_lower.contains("nemotron_h")
+        || arch_lower.contains("falcon-h1")
+        || arch_lower.contains("granitehybrid")
+        || arch_lower.contains("plamo2")
+        || arch_lower.contains("delta")
+        || arch_lower.contains("mamba")
+        || arch_lower.contains("rwkv")
+        || arch_lower.contains("jamba")
+}
+
+/// `n_ubatch` used for partially offloaded models (with or without `op_offload`).
+pub const PARTIAL_OFFLOAD_UBATCH: u32 = 256;
+
+/// VRAM the GPU compute buffer needs under `op_offload` with CPU-resident
+/// weights. llama.cpp reserves for the worst case (`n_outputs = n_ubatch`), so
+/// the output matmul is offloaded too: its weight (often an ~0.8 GiB tied
+/// `token_embd`) is copied to VRAM next to `n_ubatch` rows of f32 logits.
+/// Each offloaded layer matmul also stages its weight; the largest layer bounds it.
+pub fn op_offload_compute_reserve(gguf: &GgufFile, metadata: &ModelMetadata, n_ubatch: u32) -> u64 {
+    let output_weight = gguf
+        .tensors
+        .iter()
+        .find(|t| t.name == "output.weight")
+        .or_else(|| gguf.tensors.iter().find(|t| t.name == "token_embd.weight"))
+        .map_or(0, |t| t.size_bytes);
+    let mut layer_bytes: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
+    for t in &gguf.tensors {
+        if let Some(l) = t.layer_index {
+            *layer_bytes.entry(l).or_default() += t.size_bytes;
+        }
+    }
+    let largest_layer = layer_bytes.values().copied().max().unwrap_or(0);
+    let logits = n_ubatch as u64 * metadata.vocab_size as u64 * 4;
+    output_weight + logits + largest_layer + 64 * 1024 * 1024
+}
+
+/// Whether this hardware/model can use `op_offload` with a partially offloaded
+/// model (CPU-layer matmuls run on the GPU, weights streamed over PCIe). Only
+/// discrete GPUs: unified memory gains nothing (same pool), and hybrid
+/// recurrent models explode into ~100 graph splits. Opt-in; see `ModelManager`.
+pub fn should_op_offload_partial(hw: &HardwareProfile, metadata: &ModelMetadata) -> bool {
+    hw.gpu.as_ref().is_some_and(|g| !g.is_integrated)
+        && !hw.memory.is_unified
+        && !metadata.is_moe
+        && !is_linear_attn_hybrid(&metadata.architecture)
 }
 
 /// Result returned after generation completes.
@@ -929,18 +985,21 @@ pub fn generate_from_loaded(
     let n_ctx_limit = loaded.config.n_ctx;
     let n_batch = loaded.config.n_batch;
     let n_threads = loaded.config.n_threads;
-    let default_ubatch = if loaded.all_layers_on_gpu {
-        n_batch
-    } else {
-        n_batch.min(256)
-    };
     // Disable `op_offload` during partial GPU offload (`!loaded.all_layers_on_gpu`):
     // on hybrid recurrent/attention models (like Qwen 3.5 / 3.8 27B), `op_offload = true`
     // bounces individual matmuls inside CPU layers back and forth across CPU<->GPU,
     // exploding `graph splits` from 3 to 99 and inflating the GPU compute buffer from
     // ~83 MiB to >1.24 GiB. With `GGML_CPU_ARM_ARCH=armv8.6-a+dotprod+fp16+i8mm`, CPU layers
     // execute directly on ARM64 NEON `i8mm` / `dotprod` with only 3 graph splits.
-    let op_offload = loaded.all_layers_on_gpu;
+    // Exception: opt-in `op_offload_partial` on discrete GPUs (faster prefill, slower decode).
+    let op_offload = loaded.all_layers_on_gpu || loaded.config.op_offload_partial;
+    // Partial offload keeps ubatch at 256: under `op_offload` the worst-case logits
+    // buffer (`n_ubatch * vocab * 4`) lives in VRAM, which small cards can't spare.
+    let default_ubatch = if loaded.all_layers_on_gpu {
+        n_batch
+    } else {
+        n_batch.min(PARTIAL_OFFLOAD_UBATCH)
+    };
 
     let tokens = loaded.model.tokenize(prompt, true, true);
     let prompt_len = tokens.len() as u32;
@@ -970,14 +1029,26 @@ pub fn generate_from_loaded(
             .min(n_ctx_limit)
             .max(effective_ctx);
 
-        let ctx = create_loaded_context(
+        let ctx = match create_loaded_context(
             loaded,
             alloc_ctx,
             n_batch,
             default_ubatch,
             n_threads,
             op_offload,
-        )?;
+        ) {
+            Ok(ctx) => ctx,
+            Err(e) if op_offload && !loaded.all_layers_on_gpu => {
+                // The VRAM estimate in `op_offload_compute_reserve` was short;
+                // keep serving without prefill offload for this model.
+                tracing::warn!(
+                    "Context creation with op_offload failed ({e}); retrying without prefill GPU offload"
+                );
+                loaded.config.op_offload_partial = false;
+                create_loaded_context(loaded, alloc_ctx, n_batch, default_ubatch, n_threads, false)?
+            }
+            Err(e) => return Err(e),
+        };
 
         loaded.cached_session = Some(CachedSession {
             ctx,
@@ -1093,9 +1164,10 @@ pub fn generate_from_loaded(
         n_batch,
         default_ubatch,
         n_threads,
-        op_offload
+        loaded.all_layers_on_gpu || loaded.config.op_offload_partial
     );
 
+    let _progress = telemetry.begin_request(tokens_to_decode as u32, reused_len as u32);
     let prompt_start = Instant::now();
     let batch_size = n_batch as usize;
     let mut prefill_err: Option<anyhow::Error> = None;
@@ -1114,6 +1186,7 @@ pub fn generate_from_loaded(
             }
             session.tokens.extend_from_slice(chunk);
             decoded_so_far += chunk.len();
+            telemetry.set_prefill_done(decoded_so_far as u32);
             if tokens_to_decode > batch_size {
                 let chunk_secs = chunk_start.elapsed().as_secs_f64().max(1e-6);
                 let total_secs = prompt_start.elapsed().as_secs_f64().max(1e-6);
@@ -1265,6 +1338,7 @@ pub fn generate_from_loaded(
                 tok_per_sec,
                 token: piece.clone(),
             });
+            telemetry.set_generated(n_generated);
 
             if token_tx
                 .send(GeneratedToken {
@@ -1365,28 +1439,11 @@ pub fn compute_gpu_budget(
         // 576 bytes per layer * Q8_0 (1 byte/elem) * layers * context
         576 * metadata.num_layers as u64 * context_length as u64
     } else {
-        let head_dim = if metadata.num_heads > 0 {
-            metadata.embedding_dim as u64 / metadata.num_heads as u64
-        } else {
-            0
-        };
-        2 * metadata.num_layers as u64
-            * metadata.num_kv_heads as u64
-            * head_dim
-            * 2
-            * context_length as u64
+        // Sliding-window aware (Gemma 3/4 SWA layers only cache ~n_swa tokens).
+        metadata.kv_bytes_f16(context_length)
     };
 
-    let is_linear_attn_hybrid = arch_lower.contains("qwen35")
-        || arch_lower.contains("qwen3next")
-        || arch_lower.contains("nemotron_h")
-        || arch_lower.contains("falcon-h1")
-        || arch_lower.contains("granitehybrid")
-        || arch_lower.contains("plamo2")
-        || arch_lower.contains("delta")
-        || arch_lower.contains("mamba")
-        || arch_lower.contains("rwkv")
-        || arch_lower.contains("jamba");
+    let is_linear_attn_hybrid = is_linear_attn_hybrid(&arch_lower);
 
     // Scale GPU KV reservation by the auto-selected KV cache quantization (Q4_0 / Q8_0),
     // matching compute_tier_capacities and compute_kv_cache_plan in placement.rs.
@@ -1407,7 +1464,7 @@ pub fn compute_gpu_budget(
         (raw_kv_on_gpu as f64 * kv_scale) as u64
     };
 
-    let runtime_overhead: u64 = if hw.memory.total_bytes <= 24 * 1024 * 1024 * 1024 {
+    let base_overhead: u64 = if hw.memory.total_bytes <= 24 * 1024 * 1024 * 1024 {
         // On constrained machines reserve 3.6 GB for GPU compute buffers + safety
         // margin (conservative baseline; Vulkan runtime scratch is typically
         // smaller). Keeps large repeating-layer blocks on GPU
@@ -1415,6 +1472,13 @@ pub fn compute_gpu_budget(
         3600 * 1024 * 1024
     } else {
         3800 * 1024 * 1024
+    };
+    // Small discrete cards (2-4 GB) can't spare 3.6 GB; cap at 25% of VRAM like
+    // `compute_tier_capacities` so they still get a weight budget.
+    let runtime_overhead = if hw.memory.is_unified {
+        base_overhead
+    } else {
+        base_overhead.min(gpu_working_set / 4)
     };
 
     gpu_working_set
@@ -2223,10 +2287,29 @@ fn total_physical_memory() -> u64 {
     }
 }
 
+/// Compute threads for llama.cpp: physical cores (llama.cpp's own default),
+/// overridable with `HYPURA_THREADS`. Using every logical CPU lets ggml's
+/// spin-waiting workers stall on preempted siblings: Qwen2.5 0.5B on a 4C/8T
+/// i7-8565U under WSL2 decoded at 0.3 tok/s with 8 threads vs 17 with 2.
+/// Native Windows on the same CPU measured equal at 4 and 8 threads.
 fn num_performance_cores() -> i32 {
-    std::thread::available_parallelism()
+    if let Some(n) = std::env::var("HYPURA_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<i32>().ok())
+        .filter(|&n| n > 0)
+    {
+        return n;
+    }
+    let logical = std::thread::available_parallelism()
         .map(|n| n.get() as i32)
-        .unwrap_or(4)
+        .unwrap_or(4);
+    // `available_parallelism` honours cgroup quotas / affinity (containers);
+    // never exceed it.
+    sysinfo::System::new()
+        .physical_core_count()
+        .map(|n| (n as i32).min(logical))
+        .unwrap_or(logical)
+        .max(1)
 }
 
 #[cfg(test)]
@@ -2437,6 +2520,7 @@ mod tests {
             is_moe: false,
             num_experts: None,
             num_experts_used: None,
+            kv_layout: None,
         };
 
         let budget_32k = compute_gpu_budget(&hw, &meta, 32768);
@@ -2447,6 +2531,88 @@ mod tests {
             "Expected > 9.5 GiB GPU budget at 32k context with Q4_0 KV, got {} bytes",
             budget_32k
         );
+    }
+
+    #[test]
+    fn test_small_discrete_gpu_gets_budget_and_op_offload() {
+        use crate::model::metadata::KvLayout;
+        use crate::profiler::types::{
+            CpuProfile, GpuBackend, GpuProfile, MemoryProfile, SystemInfo,
+        };
+        use chrono::Utc;
+
+        // i7-8565U laptop + Radeon RX 550X (2 GB VRAM), 48 GB RAM.
+        let mut hw = HardwareProfile {
+            profile_version: crate::profiler::types::PROFILE_VERSION,
+            timestamp: Utc::now(),
+            system: SystemInfo {
+                os: "windows".into(),
+                arch: "x86_64".into(),
+                machine_model: "Test laptop".into(),
+                total_cores: 8,
+            },
+            memory: MemoryProfile {
+                total_bytes: 48 * (1 << 30),
+                available_bytes: 20 * (1 << 30),
+                bandwidth_bytes_per_sec: 15_000_000_000,
+                is_unified: false,
+            },
+            gpu: Some(GpuProfile {
+                name: "Radeon (TM) RX 550X".into(),
+                vram_bytes: 2 * (1 << 30),
+                bandwidth_bytes_per_sec: 100_000_000_000,
+                fp16_tflops: 2.6,
+                backend: GpuBackend::Vulkan,
+                is_integrated: false,
+            }),
+            storage: vec![],
+            cpu: CpuProfile {
+                model_name: "Intel(R) Core(TM) i7-8565U".into(),
+                cores_performance: 8,
+                cores_efficiency: 0,
+                has_amx: false,
+                has_neon: false,
+                has_avx512: false,
+                has_avx2: true,
+                int8_gflops: 3.0,
+            },
+        };
+
+        // Gemma 4 12B: 8 global layers (1 KV head, 512-dim) + 40 SWA layers
+        // (8 KV heads, 256-dim, window 1024).
+        let meta = ModelMetadata {
+            architecture: "gemma4".into(),
+            parameter_count: 12_000_000_000,
+            context_length: 262144,
+            embedding_dim: 3840,
+            num_layers: 48,
+            num_heads: 16,
+            num_kv_heads: 8,
+            vocab_size: 262144,
+            quantization: Some("Q4_K".into()),
+            is_moe: false,
+            num_experts: None,
+            num_experts_used: None,
+            kv_layout: Some(KvLayout {
+                full_bytes_per_token: 8 * (512 + 512) * 2,
+                swa_bytes_per_token: 40 * 8 * (256 + 256) * 2,
+                sliding_window: 1024,
+            }),
+        };
+
+        // Previously 0: a fixed 3.6 GB runtime reservation swallowed the 2 GB card.
+        let budget = compute_gpu_budget(&hw, &meta, 8192);
+        assert!(
+            budget > 1 << 30,
+            "expected > 1 GiB weight budget on a 2 GB dGPU, got {budget}"
+        );
+
+        assert!(should_op_offload_partial(&hw, &meta));
+        let mut hybrid = meta.clone();
+        hybrid.architecture = "qwen35".into();
+        assert!(!should_op_offload_partial(&hw, &hybrid));
+        hw.memory.is_unified = true;
+        assert!(!should_op_offload_partial(&hw, &meta));
     }
 
     #[test]
@@ -2615,6 +2781,7 @@ mod tests {
             is_moe: false,
             num_experts: None,
             num_experts_used: None,
+            kv_layout: None,
         };
 
         let dense_llama_budget = compute_gpu_budget(&hw, &make_meta("llama"), 32768);

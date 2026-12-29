@@ -115,6 +115,7 @@ async fn run_async(
         n_ctx: context,
         n_batch: 512,
         n_threads: InferenceConfig::default().n_threads,
+        op_offload_partial: false,
         sampling: SamplingParams {
             max_tokens,
             seed: 42, // fixed seed for reproducibility

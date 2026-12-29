@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::compute::inference::{
-    compute_gpu_budget, gpu_layers_from_placement, load_model, InferenceConfig, LoadedModel,
+    compute_gpu_budget, gpu_layers_from_placement, load_model, op_offload_compute_reserve,
+    should_op_offload_partial, InferenceConfig, LoadedModel, PARTIAL_OFFLOAD_UBATCH,
 };
 use crate::model::gguf::GgufFile;
 use crate::profiler;
@@ -206,9 +207,6 @@ impl ModelManager {
             context_size,
             effective_kv_quant,
         )?;
-        let gpu_budget = compute_gpu_budget(&hardware, &model_entry.metadata, context_size);
-        let n_gpu_layers = gpu_layers_from_placement(&plan, &gguf, gpu_budget);
-
         let mut gpu_bytes = 0u64;
         let mut ram_bytes = 0u64;
         let mut nvme_bytes = 0u64;
@@ -221,8 +219,34 @@ impl ModelManager {
         }
         let inference_mode = format!("{:?}", plan.inference_mode);
 
+        let mut gpu_budget = compute_gpu_budget(&hardware, &model_entry.metadata, context_size);
+        // Experimental, opt-in (`HYPURA_OP_OFFLOAD=1`): prefill GPU offload for models
+        // that don't fit in VRAM. llama.cpp's `op_offload` is fixed per context, so it
+        // also applies to decode, where Vulkan offloads ops over the host KV cache every
+        // token. RX 550X + Gemma 4 12B: prefill 4.7 -> 9.7 tok/s, decode 0.37 -> 0.03
+        // tok/s. Needs a per-batch toggle in llama.cpp before it can be on by default.
+        // NVMe-tiered models stream weights through the eval callback; never offload.
+        let op_offload_partial = nvme_bytes == 0
+            && gguf.total_tensor_bytes() > gpu_budget
+            && std::env::var("HYPURA_OP_OFFLOAD").as_deref() == Ok("1")
+            && should_op_offload_partial(&hardware, &model_entry.metadata);
+        if op_offload_partial {
+            // Prefill speed matters more than a few resident layers: on a small card
+            // the op_offload compute buffer may leave no room for layers at all.
+            let reserve =
+                op_offload_compute_reserve(&gguf, &model_entry.metadata, PARTIAL_OFFLOAD_UBATCH);
+            gpu_budget = gpu_budget.saturating_sub(reserve);
+            tracing::info!(
+                "Prefill op_offload enabled: reserving {:.2} GiB VRAM for its compute buffer ({:.2} GiB left for layers)",
+                reserve as f64 / (1u64 << 30) as f64,
+                gpu_budget as f64 / (1u64 << 30) as f64
+            );
+        }
+        let n_gpu_layers = gpu_layers_from_placement(&plan, &gguf, gpu_budget);
+
         let config = InferenceConfig {
             n_ctx: context_size,
+            op_offload_partial,
             ..InferenceConfig::default()
         };
 

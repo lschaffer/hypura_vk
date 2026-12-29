@@ -1028,8 +1028,10 @@ fn record_perf(manager: &std::sync::Mutex<ModelManager>, r: &GenerationResult) {
 
 /// `GET /api/hypura/status` — dashboard telemetry. Same shape as upstream;
 /// features this fork doesn't have yet report neutral values
-/// (`disk_kv_*` = 0, `vision_enabled` = false, `prefill_progress` = null).
+/// (`disk_kv_*` = 0, `vision_enabled` = false). `generation_progress` is a
+/// fork addition so the dashboard can show decoding of a long reply.
 async fn hypura_status_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let progress = state.telemetry.progress();
     let mgr = state.manager.lock().unwrap();
     let last_tok_per_sec = mgr.last_gen_tok_per_sec;
     let last_prefill_tok_per_sec = mgr.last_prefill_tok_per_sec;
@@ -1056,7 +1058,8 @@ async fn hypura_status_handler(State(state): State<Arc<AppState>>) -> Json<serde
             "disk_kv_entries": 0,
             "disk_kv_bytes": 0,
             "vision_enabled": false,
-            "prefill_progress": serde_json::Value::Null,
+            "prefill_progress": progress.prefill_json(),
+            "generation_progress": progress.generation_json(),
         }))
     } else {
         Json(serde_json::json!({
@@ -1076,7 +1079,8 @@ async fn hypura_status_handler(State(state): State<Arc<AppState>>) -> Json<serde
             "disk_kv_entries": 0,
             "disk_kv_bytes": 0,
             "vision_enabled": false,
-            "prefill_progress": serde_json::Value::Null,
+            "prefill_progress": progress.prefill_json(),
+            "generation_progress": progress.generation_json(),
         }))
     }
 }
