@@ -301,9 +301,13 @@ impl ChatStreamFilter {
                                 .map(|i| i + close_tag.len())
                                 .or_else(|| {
                                     if open_tag == "<|channel|>thought" {
-                                        after_open.find("<channel|>").map(|i| i + "<channel|>".len())
+                                        after_open
+                                            .find("<channel|>")
+                                            .map(|i| i + "<channel|>".len())
                                     } else if open_tag == "<|thought>" {
-                                        after_open.find("</thought|>").map(|i| i + "</thought|>".len())
+                                        after_open
+                                            .find("</thought|>")
+                                            .map(|i| i + "</thought|>".len())
                                     } else {
                                         None
                                     }
@@ -395,7 +399,11 @@ impl ChatStreamFilter {
                     let before = Self::strip_control_suffixes(self.buffer[..tool_idx].to_string());
                     self.buffer.clear();
                     self.state = StreamFilterState::SuppressToolCall;
-                    return if before.is_empty() { None } else { Some(before) };
+                    return if before.is_empty() {
+                        None
+                    } else {
+                        Some(before)
+                    };
                 }
 
                 self.buffer = Self::strip_control_suffixes(std::mem::take(&mut self.buffer));
@@ -481,7 +489,11 @@ pub fn ndjson_chat_stream(
         let result = result_rx.await.ok();
         tracing::info!("STREAM CHAT RAW RESPONSE: {:?}", full_response);
         let (cleaned_content, tool_calls) = crate::server::chat::parse_tool_calls(&full_response);
-        tracing::info!("STREAM PARSED TOOL CALLS: {:?}, CLEANED CONTENT: {:?}", tool_calls, cleaned_content);
+        tracing::info!(
+            "STREAM PARSED TOOL CALLS: {:?}, CLEANED CONTENT: {:?}",
+            tool_calls,
+            cleaned_content
+        );
 
         if tool_calls.is_none() {
             if let Some(rem) = filter.finish() {
@@ -643,14 +655,8 @@ pub fn sse_openai_chat_stream(
 
         if tool_calls.is_none() {
             if let Some(rem) = filter.finish() {
-                let chunk = make_openai_chat_chunk(
-                    &chat_id,
-                    &model_name,
-                    created,
-                    Some(rem),
-                    None,
-                    None,
-                );
+                let chunk =
+                    make_openai_chat_chunk(&chat_id, &model_name, created, Some(rem), None, None);
                 let _ = tx.send(Ok(chunk)).await;
             }
         }
@@ -735,7 +741,10 @@ fn make_openai_chat_chunk(
             finish_reason,
         }],
     };
-    format!("data: {}\n\n", serde_json::to_string(&chunk).unwrap_or_default())
+    format!(
+        "data: {}\n\n",
+        serde_json::to_string(&chunk).unwrap_or_default()
+    )
 }
 
 /// Convert a token channel into an SSE streaming body for OpenAI `/v1/completions`.
@@ -781,7 +790,10 @@ pub fn sse_openai_completion_stream(
                     finish_reason: None,
                 }],
             };
-            let line = format!("data: {}\n\n", serde_json::to_string(&chunk).unwrap_or_default());
+            let line = format!(
+                "data: {}\n\n",
+                serde_json::to_string(&chunk).unwrap_or_default()
+            );
             if tx.send(Ok(line)).await.is_err() {
                 return;
             }
@@ -799,7 +811,12 @@ pub fn sse_openai_completion_stream(
                 finish_reason: Some("stop".into()),
             }],
         };
-        let _ = tx.send(Ok(format!("data: {}\n\n", serde_json::to_string(&final_chunk).unwrap_or_default()))).await;
+        let _ = tx
+            .send(Ok(format!(
+                "data: {}\n\n",
+                serde_json::to_string(&final_chunk).unwrap_or_default()
+            )))
+            .await;
         let _ = tx.send(Ok("data: [DONE]\n\n".into())).await;
     });
 
@@ -900,9 +917,18 @@ mod tests {
         let sse_text = String::from_utf8(bytes.to_vec()).unwrap();
 
         // Raw XML tags and thought blocks must never leak into streamed content deltas
-        assert!(!sse_text.contains("<think>"), "leaked <think> in SSE: {sse_text}");
-        assert!(!sse_text.contains("<tool_call"), "leaked <tool_call in SSE: {sse_text}");
-        assert!(!sse_text.contains("<function="), "leaked <function= in SSE: {sse_text}");
+        assert!(
+            !sse_text.contains("<think>"),
+            "leaked <think> in SSE: {sse_text}"
+        );
+        assert!(
+            !sse_text.contains("<tool_call"),
+            "leaked <tool_call in SSE: {sse_text}"
+        );
+        assert!(
+            !sse_text.contains("<function="),
+            "leaked <function= in SSE: {sse_text}"
+        );
 
         // Tool call delta chunk must include `"index":0` and `finish_reason:null`,
         // followed by a separate chunk with `"finish_reason":"tool_calls"`.

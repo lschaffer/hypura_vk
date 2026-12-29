@@ -1,7 +1,7 @@
+use anyhow::Result;
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
-use anyhow::Result;
 use tokio::sync::mpsc;
 
 use hypura::model::pull::{
@@ -9,11 +9,7 @@ use hypura::model::pull::{
 };
 use hypura::server::ollama_types::PullResponseChunk;
 
-pub async fn run(
-    model: String,
-    models_dir: Option<PathBuf>,
-    force: bool,
-) -> Result<()> {
+pub async fn run(model: String, models_dir: Option<PathBuf>, force: bool) -> Result<()> {
     let spec = resolve_pull_spec_async(&model).await?;
     let target_dir = models_dir.unwrap_or_else(detect_default_models_dir);
 
@@ -92,4 +88,3 @@ pub async fn run(
 
     Ok(())
 }
-

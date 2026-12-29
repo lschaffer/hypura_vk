@@ -12,7 +12,9 @@ pub enum TensorRole {
     FfnUp,
     FfnDown,
     MoeRouter,
-    MoeExpert { expert_id: u32 },
+    MoeExpert {
+        expert_id: u32,
+    },
     /// Fused expert tensor containing all experts in one tensor (e.g., Mixtral's
     /// `ffn_gate_exps.weight` with dims [hidden, intermediate, num_experts]).
     /// Each expert's data is a contiguous stride of `total_size / num_experts`.
@@ -45,10 +47,16 @@ impl TensorRole {
     ///   - `output.weight` → OutputHead
     pub fn from_name(name: &str) -> Self {
         let name_lower = name.to_ascii_lowercase();
-        if name_lower.contains("ngram") || name_lower.contains("ple_") || name_lower.contains("n_gram") {
+        if name_lower.contains("ngram")
+            || name_lower.contains("ple_")
+            || name_lower.contains("n_gram")
+        {
             return Self::NgramEmbedding;
         }
-        if name_lower.contains("mtp.") || name_lower.contains("mtp_") || name_lower.contains("multi_token") {
+        if name_lower.contains("mtp.")
+            || name_lower.contains("mtp_")
+            || name_lower.contains("multi_token")
+        {
             return Self::MultiTokenPrediction;
         }
         if name.contains("token_embd") {
@@ -103,10 +111,9 @@ impl TensorRole {
     /// Whether this tensor is accessed every token (vs. probabilistically for MoE experts).
     pub fn access_frequency(&self, experts_per_token: u32, total_experts: u32) -> f64 {
         match self {
-            Self::MoeExpert { .. } | Self::MoeFusedExperts
-                if total_experts > 0 => {
-                    experts_per_token as f64 / total_experts as f64
-                }
+            Self::MoeExpert { .. } | Self::MoeFusedExperts if total_experts > 0 => {
+                experts_per_token as f64 / total_experts as f64
+            }
             _ => 1.0,
         }
     }
@@ -119,8 +126,8 @@ impl TensorRole {
 fn is_fused_expert_tensor(name: &str) -> bool {
     if let Some(pos) = name.find("_exps.") {
         let after = &name[pos + 6..]; // skip "_exps."
-        // Only `.weight` is a large fused expert matrix; `.scale`/`.input_scale`/`.bias`
-        // are tiny auxiliary tensors that must remain resident on GPU.
+                                      // Only `.weight` is a large fused expert matrix; `.scale`/`.input_scale`/`.bias`
+                                      // are tiny auxiliary tensors that must remain resident on GPU.
         after == "weight"
     } else {
         false

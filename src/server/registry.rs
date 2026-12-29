@@ -103,14 +103,13 @@ impl ModelRegistry {
         //    filesystem root ("/" on Unix, "C:\" on Windows).
         if let Ok(cwd) = std::env::current_dir() {
             let is_root = cwd.parent().is_none(); // true for "/" and "C:\"
-            let is_home_or_root = if let Ok(home) =
-                std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE"))
-            {
-                let home_path = PathBuf::from(home);
-                cwd == home_path || is_root
-            } else {
-                is_root
-            };
+            let is_home_or_root =
+                if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+                    let home_path = PathBuf::from(home);
+                    cwd == home_path || is_root
+                } else {
+                    is_root
+                };
 
             if !is_home_or_root {
                 self.scan_directory(&cwd, "Local");
@@ -168,7 +167,9 @@ impl ModelRegistry {
                             // 2. Base stem without shard suffix (e.g. Qwen3.8-Flash-Next-UD-IQ3_XXS)
                             if let Some(pos) = stem.find("-00001-of-") {
                                 let base_stem = stem[..pos].to_string();
-                                self.models.entry(base_stem).or_insert_with(|| model.clone());
+                                self.models
+                                    .entry(base_stem)
+                                    .or_insert_with(|| model.clone());
                             }
 
                             // 3. Parent directory aliases (e.g. "qwen3.8-flash-next", "UD-IQ3_XXS")
@@ -176,7 +177,9 @@ impl ModelRegistry {
                             while parent != root_dir {
                                 if let Some(folder_name) = parent.file_name() {
                                     let folder_str = folder_name.to_string_lossy().to_string();
-                                    self.models.entry(folder_str).or_insert_with(|| model.clone());
+                                    self.models
+                                        .entry(folder_str)
+                                        .or_insert_with(|| model.clone());
                                 }
                                 if let Some(p) = parent.parent() {
                                     parent = p;
@@ -323,9 +326,7 @@ pub fn resolve_model_path(query: &str) -> anyhow::Result<PathBuf> {
         return Ok(model.path.clone());
     }
 
-    anyhow::bail!(
-        "Model not found: '{query}'. Run `hypura list` to see available models."
-    )
+    anyhow::bail!("Model not found: '{query}'. Run `hypura list` to see available models.")
 }
 
 /// Detect default Ollama models directory
@@ -361,7 +362,10 @@ fn parse_ollama_manifest(
     let mut model_digest = None;
 
     for layer in layers {
-        let media_type = layer.get("mediaType").and_then(|m| m.as_str()).unwrap_or("");
+        let media_type = layer
+            .get("mediaType")
+            .and_then(|m| m.as_str())
+            .unwrap_or("");
         if media_type == "application/vnd.ollama.image.model" {
             model_digest = layer.get("digest").and_then(|d| d.as_str());
             break;
@@ -467,7 +471,10 @@ pub fn compute_total_shard_size(path: &Path) -> u64 {
             let parent = path.parent().unwrap_or_else(|| Path::new("."));
             let mut total_bytes = 0u64;
             for shard_idx in 1..=total_shards {
-                let shard_name = format!("{}-{:05}-of-{:05}.gguf", base_prefix, shard_idx, total_shards);
+                let shard_name = format!(
+                    "{}-{:05}-of-{:05}.gguf",
+                    base_prefix, shard_idx, total_shards
+                );
                 let shard_path = parent.join(shard_name);
                 if let Ok(meta) = fs::metadata(shard_path) {
                     total_bytes += meta.len();

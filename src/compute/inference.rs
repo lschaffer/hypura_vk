@@ -93,7 +93,9 @@ pub struct LoadedModel {
 impl LoadedModel {
     /// Expert (neuron) cache hit rate when NVMe expert streaming is active.
     pub fn expert_cache_hit_rate(&self) -> Option<f64> {
-        self.prefetch_state.as_ref().map(|p| p.expert_cache_hit_rate())
+        self.prefetch_state
+            .as_ref()
+            .map(|p| p.expert_cache_hit_rate())
     }
 }
 
@@ -115,7 +117,10 @@ pub enum PartialOffloadStrategy {
 fn escape_regex_literal(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 4);
     for c in s.chars() {
-        if matches!(c, '.' | '+' | '*' | '?' | '^' | '$' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '\\') {
+        if matches!(
+            c,
+            '.' | '+' | '*' | '?' | '^' | '$' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '\\'
+        ) {
             out.push('\\');
         }
         out.push(c);
@@ -155,11 +160,8 @@ pub fn select_partial_offload_strategy_with_plan(
         };
     }
 
-    let has_ram_spill = plan.is_some_and(|p| {
-        p.tier_assignments
-            .values()
-            .any(|t| *t != StorageTier::Gpu)
-    });
+    let has_ram_spill =
+        plan.is_some_and(|p| p.tier_assignments.values().any(|t| *t != StorageTier::Gpu));
 
     if n_gpu_layers >= total_offloadable && !has_ram_spill {
         return PartialOffloadStrategy::StandardMmap {
@@ -220,7 +222,9 @@ pub fn select_partial_offload_strategy_with_plan(
         let t_end = t.offset.saturating_add(t.size_bytes);
         if t.offset >= rep_max {
             t.offset - rep_max
-        } else { rep_min.saturating_sub(t_end) }
+        } else {
+            rep_min.saturating_sub(t_end)
+        }
     });
 
     let mut cur_bytes = rep_bytes;
@@ -258,7 +262,9 @@ pub fn select_partial_offload_strategy_with_plan(
     // are explicitly overridden onto the CPU buffer type so they are never wired into GPU residency.
     for t in &gguf.tensors {
         let name_lower = t.name.to_ascii_lowercase();
-        if (name_lower.contains("ngram") || name_lower.contains("ple_") || name_lower.contains("n_gram"))
+        if (name_lower.contains("ngram")
+            || name_lower.contains("ple_")
+            || name_lower.contains("n_gram"))
             && !non_contiguous_names.contains(&t.name)
         {
             non_contiguous_names.push(t.name.clone());
@@ -313,8 +319,12 @@ fn load_non_nvme_llama_model(
                     buft: std::ptr::null_mut(),
                 },
             ];
-            let model =
-                LlamaModel::load_with_overrides(model_path, n_gpu_layers, true, overrides.as_ptr())?;
+            let model = LlamaModel::load_with_overrides(
+                model_path,
+                n_gpu_layers,
+                true,
+                overrides.as_ptr(),
+            )?;
             Ok((model, false))
         }
         PartialOffloadStrategy::NoMmapExactAlloc => {
@@ -461,9 +471,8 @@ pub fn load_model(
     let max_ram_limit = (total_ram as f64 * 0.90) as u64;
     let effective_max_ram = max_ram_limit.min(total_ram.saturating_sub(headroom));
 
-    let keep_resident = !any_streaming
-        && nvme_bytes > 0
-        && (estimated_committed + nvme_bytes) <= effective_max_ram;
+    let keep_resident =
+        !any_streaming && nvme_bytes > 0 && (estimated_committed + nvme_bytes) <= effective_max_ram;
 
     let should_preload = keep_resident
         && (estimated_committed + nvme_bytes) <= effective_max_ram.saturating_sub(2 * (1 << 30));
@@ -472,9 +481,18 @@ pub fn load_model(
         let metadata_for_budget = ModelMetadata::from_gguf(gguf).ok();
         let head_dim = metadata_for_budget
             .as_ref()
-            .map(|m| if m.num_heads > 0 { m.embedding_dim as u64 / m.num_heads as u64 } else { 0 })
+            .map(|m| {
+                if m.num_heads > 0 {
+                    m.embedding_dim as u64 / m.num_heads as u64
+                } else {
+                    0
+                }
+            })
             .unwrap_or(0);
-        let num_kv_heads = metadata_for_budget.as_ref().map(|m| m.num_kv_heads).unwrap_or(0);
+        let num_kv_heads = metadata_for_budget
+            .as_ref()
+            .map(|m| m.num_kv_heads)
+            .unwrap_or(0);
         let memory_budget = MemoryBudget::compute(
             total_ram,
             gpu_bytes,
@@ -771,14 +789,18 @@ pub fn should_stop_early(generated_text: &str, custom_stops: &[String]) -> bool 
         if after_tc.starts_with('[') {
             if let Some(bracket_len) = find_matching_bracket(after_tc) {
                 let candidate = &after_tc[..bracket_len];
-                if candidate.contains("\"name\"") && serde_json::from_str::<serde_json::Value>(candidate).is_ok() {
+                if candidate.contains("\"name\"")
+                    && serde_json::from_str::<serde_json::Value>(candidate).is_ok()
+                {
                     return true;
                 }
             }
         } else if after_tc.starts_with('{') {
             if let Some(brace_len) = find_matching_brace(after_tc) {
                 let candidate = &after_tc[..brace_len];
-                if candidate.contains("\"name\"") && serde_json::from_str::<serde_json::Value>(candidate).is_ok() {
+                if candidate.contains("\"name\"")
+                    && serde_json::from_str::<serde_json::Value>(candidate).is_ok()
+                {
                     return true;
                 }
             }
@@ -806,7 +828,9 @@ pub fn should_stop_early(generated_text: &str, custom_stops: &[String]) -> bool 
     {
         if let Some(bracket_len) = find_matching_bracket(trimmed) {
             let candidate = &trimmed[..bracket_len];
-            if candidate.contains("\"name\"") && serde_json::from_str::<serde_json::Value>(candidate).is_ok() {
+            if candidate.contains("\"name\"")
+                && serde_json::from_str::<serde_json::Value>(candidate).is_ok()
+            {
                 return true;
             }
         }
@@ -816,7 +840,9 @@ pub fn should_stop_early(generated_text: &str, custom_stops: &[String]) -> bool 
     if trimmed.starts_with('{') {
         if let Some(brace_len) = find_matching_brace(trimmed) {
             let candidate = &trimmed[..brace_len];
-            if candidate.contains("\"name\"") && serde_json::from_str::<serde_json::Value>(candidate).is_ok() {
+            if candidate.contains("\"name\"")
+                && serde_json::from_str::<serde_json::Value>(candidate).is_ok()
+            {
                 return true;
             }
         }
@@ -965,8 +991,12 @@ pub fn generate_from_loaded(
 
     // Prefetch NVMe layers before prompt eval
     if let Some(ref state) = loaded.prefetch_state {
-        if !state.expert_streaming.load(std::sync::atomic::Ordering::Relaxed)
-            && !state.dense_ffn_streaming.load(std::sync::atomic::Ordering::Relaxed)
+        if !state
+            .expert_streaming
+            .load(std::sync::atomic::Ordering::Relaxed)
+            && !state
+                .dense_ffn_streaming
+                .load(std::sync::atomic::Ordering::Relaxed)
         {
             state.prefetch_all_nvme();
         }
@@ -1038,7 +1068,9 @@ pub fn generate_from_loaded(
                     );
                 }
                 Err(e) => {
-                    tracing::warn!("Failed to restore sequence state checkpoint: {e}; clearing context");
+                    tracing::warn!(
+                        "Failed to restore sequence state checkpoint: {e}; clearing context"
+                    );
                     session.ctx.clear_memory();
                     session.tokens.clear();
                 }
@@ -1047,7 +1079,11 @@ pub fn generate_from_loaded(
     }
 
     let tokens_to_decode = eval_tokens.len().saturating_sub(reused_len);
-    let session_n_ctx = loaded.cached_session.as_ref().map(|s| s.n_ctx).unwrap_or(effective_ctx);
+    let session_n_ctx = loaded
+        .cached_session
+        .as_ref()
+        .map(|s| s.n_ctx)
+        .unwrap_or(effective_ctx);
     tracing::info!(
         "Prefilling {} prompt tokens (reused {}/{} cached prefix tokens, ctx={}, batch={}, ubatch={}, threads={}, op_offload={})...",
         tokens_to_decode,
@@ -1310,14 +1346,20 @@ pub fn generate_from_loaded(
 
 /// Compute GPU budget for model weights (bytes) after reserving space for
 /// KV cache and compute buffers within the GPU working set.
-pub fn compute_gpu_budget(hw: &HardwareProfile, metadata: &ModelMetadata, context_length: u32) -> u64 {
+pub fn compute_gpu_budget(
+    hw: &HardwareProfile,
+    metadata: &ModelMetadata,
+    context_length: u32,
+) -> u64 {
     let raw_vram = hw.gpu.as_ref().map_or(0, |g| g.vram_bytes);
     let max_memory_limit = (hw.memory.total_bytes as f64 * 0.90) as u64;
     let gpu_working_set = raw_vram.min(max_memory_limit);
 
     // KV cache on GPU: for MLA models (like GLM-4 MoE Lite, DeepSeek), KV is compressed (576 dims per token)
     let arch_lower = metadata.architecture.to_lowercase();
-    let is_mla = arch_lower.contains("glm4moe") || arch_lower.contains("deepseek2") || arch_lower.contains("deepseek3");
+    let is_mla = arch_lower.contains("glm4moe")
+        || arch_lower.contains("deepseek2")
+        || arch_lower.contains("deepseek3");
 
     let raw_kv_on_gpu = if is_mla {
         // 576 bytes per layer * Q8_0 (1 byte/elem) * layers * context
@@ -1406,7 +1448,12 @@ pub fn gpu_layers_from_placement(
             if is_looped_arch {
                 return 999; // Looped models expand physical layers into more logical layers in llama.cpp
             }
-            let max_layer = gguf.tensors.iter().filter_map(|t| t.layer_index).max().unwrap_or(0);
+            let max_layer = gguf
+                .tensors
+                .iter()
+                .filter_map(|t| t.layer_index)
+                .max()
+                .unwrap_or(0);
             return max_layer as i32 + 1 + 1; // all layers + output
         }
         // Fall through to compute max fitting layers within gpu_budget_bytes below
@@ -1434,7 +1481,10 @@ pub fn gpu_layers_from_placement(
             }
             if dense_ffn_streaming {
                 let role = TensorRole::from_name(&t.name);
-                if matches!(role, TensorRole::FfnGate | TensorRole::FfnUp | TensorRole::FfnDown) {
+                if matches!(
+                    role,
+                    TensorRole::FfnGate | TensorRole::FfnUp | TensorRole::FfnDown
+                ) {
                     continue;
                 }
             }
@@ -1674,12 +1724,8 @@ pub fn generate_with_nvme_scheduling(
         controller.enable_dense_ffn_scratch(gguf);
     }
 
-    let model = LlamaModel::load_with_overrides(
-        model_path,
-        n_gpu_layers,
-        use_mmap,
-        overrides.as_ptr(),
-    )?;
+    let model =
+        LlamaModel::load_with_overrides(model_path, n_gpu_layers, use_mmap, overrides.as_ptr())?;
 
     // Build prefetch state with layer groupings and file offsets
     let num_layers = model.n_layers() as u32;
@@ -1733,8 +1779,8 @@ pub fn generate_with_nvme_scheduling(
     let estimated_committed = gpu_committed_estimate + buffer_bytes + runtime_overhead;
     let headroom: u64 = 4 * (1 << 30); // 4 GB for page cache + system
 
-    let keep_resident = nvme_bytes > 0
-        && (estimated_committed + nvme_bytes) <= total_ram.saturating_sub(headroom);
+    let keep_resident =
+        nvme_bytes > 0 && (estimated_committed + nvme_bytes) <= total_ram.saturating_sub(headroom);
 
     // Preloading is separate: only preload when estimated committed memory
     // (including all buffer layers pre-loaded) fits with 6 GB headroom.
@@ -1825,9 +1871,7 @@ pub fn generate_with_nvme_scheduling(
 
         *prefetch_state.expert_pool.lock().unwrap() = Some(pool);
         let tensor_ptrs = controller.take_tensor_ptrs();
-        let state_mut = unsafe {
-            &mut *(Arc::as_ptr(&prefetch_state) as *mut PrefetchState)
-        };
+        let state_mut = unsafe { &mut *(Arc::as_ptr(&prefetch_state) as *mut PrefetchState) };
         state_mut.fused_tensor_ptrs = tensor_ptrs;
 
         prefetch_state
@@ -1864,9 +1908,7 @@ pub fn generate_with_nvme_scheduling(
         let lookahead = ((num_slots / 3).saturating_sub(1)).max(1) as u32;
         *prefetch_state.expert_pool.lock().unwrap() = Some(pool);
         let tensor_ptrs = controller.take_tensor_ptrs();
-        let state_mut = unsafe {
-            &mut *(Arc::as_ptr(&prefetch_state) as *mut PrefetchState)
-        };
+        let state_mut = unsafe { &mut *(Arc::as_ptr(&prefetch_state) as *mut PrefetchState) };
         state_mut.fused_tensor_ptrs = tensor_ptrs;
         state_mut.dense_ffn_lookahead = lookahead;
 
@@ -1901,9 +1943,7 @@ pub fn generate_with_nvme_scheduling(
 
     let nvme_tensor_count = prefetch_state.tensor_map.len();
     let nvme_layer_count = prefetch_state.layer_regions.len();
-    tracing::info!(
-        "Prefetch state: {nvme_tensor_count} tensors across {nvme_layer_count} layers"
-    );
+    tracing::info!("Prefetch state: {nvme_tensor_count} tensors across {nvme_layer_count} layers");
 
     // Pass PrefetchState to cb_eval callback
     let state_ptr = Arc::into_raw(prefetch_state.clone()) as *mut std::ffi::c_void;
@@ -1989,9 +2029,8 @@ pub fn generate_with_nvme_scheduling(
                 if let Some((base, size, layers, offsets)) =
                     prefetch_state.activate_resident_ffn(num_resident)
                 {
-                    let state_mut = unsafe {
-                        &mut *(Arc::as_ptr(&prefetch_state) as *mut PrefetchState)
-                    };
+                    let state_mut =
+                        unsafe { &mut *(Arc::as_ptr(&prefetch_state) as *mut PrefetchState) };
                     state_mut.resident_ffn_base = base;
                     state_mut.resident_ffn_size = size;
                     state_mut.resident_ffn_layers = layers;
@@ -2177,7 +2216,11 @@ pub fn generate_with_nvme_scheduling(
 /// Query total physical RAM (platform layer).
 fn total_physical_memory() -> u64 {
     let bytes = crate::platform::sysinfo::total_physical_memory();
-    if bytes == 0 { 32 * (1 << 30) } else { bytes }
+    if bytes == 0 {
+        32 * (1 << 30)
+    } else {
+        bytes
+    }
 }
 
 fn num_performance_cores() -> i32 {
@@ -2221,13 +2264,19 @@ mod tests {
             model_id: "test".into(),
             hardware_profile_hash: "".into(),
             tier_assignments: assignments,
-            prefetch_schedule: PrefetchSchedule { layer_prefetches: vec![] },
+            prefetch_schedule: PrefetchSchedule {
+                layer_prefetches: vec![],
+            },
             estimated_tok_per_sec: 0.0,
             estimated_time_to_first_token: 0.0,
             kv_cache_plan: KvCachePlan {
-                hot_window_tokens: 0, warm_window_tokens: 0,
-                hot_tier: StorageTier::Gpu, warm_tier: StorageTier::Ram,
-                hot_bytes: 0, warm_bytes: 0, kv_quantization: None,
+                hot_window_tokens: 0,
+                warm_window_tokens: 0,
+                hot_tier: StorageTier::Gpu,
+                warm_tier: StorageTier::Ram,
+                hot_bytes: 0,
+                warm_bytes: 0,
+                kv_quantization: None,
             },
             experience_tier: ExperienceTier::Fast,
             inference_mode: InferenceMode::FullStreaming,
@@ -2283,33 +2332,59 @@ mod tests {
     fn test_should_stop_early() {
         let empty_stops: Vec<String> = vec![];
         // ChatML / Qwen
-        assert!(should_stop_early("Here is the answer.<|im_end|>", &empty_stops));
-        assert!(should_stop_early("Here is the answer.\n<|im_start|>user", &empty_stops));
+        assert!(should_stop_early(
+            "Here is the answer.<|im_end|>",
+            &empty_stops
+        ));
+        assert!(should_stop_early(
+            "Here is the answer.\n<|im_start|>user",
+            &empty_stops
+        ));
         // Mistral
         assert!(should_stop_early("Result: 42</s>", &empty_stops));
         assert!(should_stop_early("Result: 42\n[INST]", &empty_stops));
         // Granite
         assert!(should_stop_early("Result: 42<|end_of_text|>", &empty_stops));
-        assert!(should_stop_early("Result: 42<|start_of_role|>user", &empty_stops));
+        assert!(should_stop_early(
+            "Result: 42<|start_of_role|>user",
+            &empty_stops
+        ));
         // Tool call closure
-        assert!(should_stop_early("<tool_call>\n{\"name\": \"test\", \"arguments\": {}}\n</tool_call>", &empty_stops));
+        assert!(should_stop_early(
+            "<tool_call>\n{\"name\": \"test\", \"arguments\": {}}\n</tool_call>",
+            &empty_stops
+        ));
         // Tool call partial should NOT stop
-        assert!(!should_stop_early("[TOOL_CALLS][\n   {\n     \"name\":", &empty_stops));
-        assert!(!should_stop_early("[TOOL_CALLS][\n   {\n     \"name\": \"get_devices_by_name\",\n     \"arguments\": {", &empty_stops));
+        assert!(!should_stop_early(
+            "[TOOL_CALLS][\n   {\n     \"name\":",
+            &empty_stops
+        ));
+        assert!(!should_stop_early(
+            "[TOOL_CALLS][\n   {\n     \"name\": \"get_devices_by_name\",\n     \"arguments\": {",
+            &empty_stops
+        ));
         // Complete [TOOL_CALLS] array should stop
         assert!(should_stop_early("[TOOL_CALLS][\n   {\n     \"name\": \"get_devices_by_name\",\n     \"arguments\": {}\n   }\n]", &empty_stops));
         // Thinking loop prevention
-        assert!(should_stop_early("<think>analyzing</think>\nDone!\n<think>wait", &empty_stops));
+        assert!(should_stop_early(
+            "<think>analyzing</think>\nDone!\n<think>wait",
+            &empty_stops
+        ));
         // Custom stop
         let custom_stops = vec!["### Human:".to_string()];
         assert!(should_stop_early("Done.\n### Human:", &custom_stops));
         // Normal text should not stop
-        assert!(!should_stop_early("Here are 3 weather stations with the lowest temperature:\n1. Station A", &empty_stops));
+        assert!(!should_stop_early(
+            "Here are 3 weather stations with the lowest temperature:\n1. Station A",
+            &empty_stops
+        ));
     }
 
     #[test]
     fn test_compute_gpu_budget_applies_kv_quantization_at_32k() {
-        use crate::profiler::types::{CpuProfile, GpuBackend, GpuProfile, MemoryProfile, SystemInfo};
+        use crate::profiler::types::{
+            CpuProfile, GpuBackend, GpuProfile, MemoryProfile, SystemInfo,
+        };
         use chrono::Utc;
 
         let hw = HardwareProfile {
@@ -2377,7 +2452,8 @@ mod tests {
     #[test]
     fn test_should_stop_early_ignores_tool_tags_inside_thought_blocks() {
         // Hypothetical </function> and </tool_call> inside unclosed <think> must NOT abort generation
-        let mid_think = "<think>\nShould use <tool_call><function=read_file></function></tool_call> next...";
+        let mid_think =
+            "<think>\nShould use <tool_call><function=read_file></function></tool_call> next...";
         assert!(!should_stop_early(mid_think, &[]));
 
         // Once </think> closes, tags mentioned INSIDE <think> still must NOT abort before the real call
@@ -2485,7 +2561,9 @@ mod tests {
 
     #[test]
     fn test_qwen35_and_nemotron_h_use_ssm_hybrid_overhead() {
-        use crate::profiler::types::{CpuProfile, GpuBackend, GpuProfile, MemoryProfile, SystemInfo};
+        use crate::profiler::types::{
+            CpuProfile, GpuBackend, GpuProfile, MemoryProfile, SystemInfo,
+        };
         use chrono::Utc;
 
         let hw = HardwareProfile {
@@ -2583,7 +2661,11 @@ mod tests {
             });
             assignments.insert(
                 name,
-                if l < 31 { StorageTier::Gpu } else { StorageTier::Ram },
+                if l < 31 {
+                    StorageTier::Gpu
+                } else {
+                    StorageTier::Ram
+                },
             );
         }
         let gguf = GgufFile {
@@ -2608,14 +2690,16 @@ mod tests {
 
     #[test]
     fn test_checkpoint_prefix_matching() {
-        let checkpoints = [StateCheckpoint {
+        let checkpoints = [
+            StateCheckpoint {
                 tokens: vec![101, 102, 103, 104],
                 state_bytes: Arc::new(vec![1, 2, 3]),
             },
             StateCheckpoint {
                 tokens: vec![101, 102, 103, 104, 201, 202, 203],
                 state_bytes: Arc::new(vec![4, 5, 6]),
-            }];
+            },
+        ];
 
         // Case 1: Prompt is an extension of Turn 2 -> matches Turn 2 checkpoint (len=7)
         let eval_turn3 = vec![101, 102, 103, 104, 201, 202, 203, 301, 302];

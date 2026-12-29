@@ -4,7 +4,11 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "hypura", version, about = "Storage-tier-aware LLM inference scheduler")]
+#[command(
+    name = "hypura",
+    version,
+    about = "Storage-tier-aware LLM inference scheduler"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -23,7 +27,12 @@ enum Commands {
         /// Path to model file or HuggingFace model ID
         model: String,
         /// Maximum context length to estimate placement and KV cache for
-        #[arg(short = 'c', long = "context", visible_alias = "ctx-size", default_value = "8192")]
+        #[arg(
+            short = 'c',
+            long = "context",
+            visible_alias = "ctx-size",
+            default_value = "8192"
+        )]
         context: u32,
     },
     /// List all available local and Ollama models
@@ -69,7 +78,12 @@ enum Commands {
         /// Path to model file
         model: String,
         /// Maximum context length
-        #[arg(short = 'c', long = "context", visible_alias = "ctx-size", default_value = "4096")]
+        #[arg(
+            short = 'c',
+            long = "context",
+            visible_alias = "ctx-size",
+            default_value = "4096"
+        )]
         context: u32,
         /// Single prompt (non-interactive mode)
         #[arg(long)]
@@ -95,7 +109,12 @@ enum Commands {
         #[arg(short = 'p', long = "port", default_value = "8080")]
         port: u16,
         /// Default context length (can be overridden per request via num_ctx)
-        #[arg(short = 'c', long = "context", visible_alias = "ctx-size", default_value = "4096")]
+        #[arg(
+            short = 'c',
+            long = "context",
+            visible_alias = "ctx-size",
+            default_value = "4096"
+        )]
         context: u32,
         /// Custom models directory to scan
         #[arg(long)]
@@ -214,7 +233,14 @@ fn main() -> anyhow::Result<()> {
             max_tokens,
             prompt,
             force,
-        } => cli::bench::run(&model, baseline, context, max_tokens, prompt.as_deref(), force),
+        } => cli::bench::run(
+            &model,
+            baseline,
+            context,
+            max_tokens,
+            prompt.as_deref(),
+            force,
+        ),
         Commands::Inspect { model, tensors } => cli::inspect::run(&model, tensors),
         Commands::Iobench { model, read_gb } => cli::iobench::run(&model, read_gb),
         Commands::Optimize { model } => cli::optimize::run(&model),

@@ -18,7 +18,16 @@ pub fn run(
     kv_quant: Option<String>,
 ) -> anyhow::Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(run_async(model, host, port, context, models_dir, ollama_dir, idle_timeout_secs, kv_quant))
+    rt.block_on(run_async(
+        model,
+        host,
+        port,
+        context,
+        models_dir,
+        ollama_dir,
+        idle_timeout_secs,
+        kv_quant,
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -32,11 +41,13 @@ async fn run_async(
     idle_timeout_secs: u64,
     kv_quant: Option<String>,
 ) -> anyhow::Result<()> {
-    let parsed_kv = kv_quant.as_deref().and_then(|s| match s.to_ascii_lowercase().as_str() {
-        "q8_0" | "q8" => Some(hypura::scheduler::types::KvQuantization::Q8_0),
-        "q4_0" | "q4" => Some(hypura::scheduler::types::KvQuantization::Q4_0),
-        _ => None,
-    });
+    let parsed_kv = kv_quant
+        .as_deref()
+        .and_then(|s| match s.to_ascii_lowercase().as_str() {
+            "q8_0" | "q8" => Some(hypura::scheduler::types::KvQuantization::Q8_0),
+            "q4_0" | "q4" => Some(hypura::scheduler::types::KvQuantization::Q4_0),
+            _ => None,
+        });
     let registry = ModelRegistry::new(models_dir, ollama_dir);
     let manager = ModelManager::new(registry, context, model, parsed_kv)?;
     let telemetry = Arc::new(TelemetryEmitter::new(256));
@@ -69,7 +80,10 @@ async fn run_async(
     println!("  Ollama-compatible API: /api/tags, /api/show, /api/chat, /api/generate");
     println!("  OpenAI-compatible API: /v1/models, /v1/chat/completions, /v1/completions");
     if idle_timeout_secs > 0 {
-        println!("  Idle memory timeout: {}s (auto-unloads from VRAM when inactive)", idle_timeout_secs);
+        println!(
+            "  Idle memory timeout: {}s (auto-unloads from VRAM when inactive)",
+            idle_timeout_secs
+        );
     }
     if let Some(kv) = parsed_kv {
         println!("  KV cache quantization: {:?}", kv);

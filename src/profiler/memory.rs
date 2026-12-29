@@ -10,7 +10,9 @@ pub fn profile_memory() -> anyhow::Result<MemoryProfile> {
     profile_memory_with_gpu(crate::profiler::gpu::profile_gpu()?)
 }
 
-pub fn profile_memory_with_gpu(gpu_profile: Option<crate::profiler::types::GpuProfile>) -> anyhow::Result<MemoryProfile> {
+pub fn profile_memory_with_gpu(
+    gpu_profile: Option<crate::profiler::types::GpuProfile>,
+) -> anyhow::Result<MemoryProfile> {
     let mut sys = sysinfo::System::new_all();
     sys.refresh_memory();
 
@@ -18,7 +20,11 @@ pub fn profile_memory_with_gpu(gpu_profile: Option<crate::profiler::types::GpuPr
     // available_memory can return 0 on some platforms; fall back to free_memory
     let available_bytes = {
         let avail = sys.available_memory();
-        if avail > 0 { avail } else { sys.free_memory() }
+        if avail > 0 {
+            avail
+        } else {
+            sys.free_memory()
+        }
     };
     let bandwidth_bytes_per_sec = measure_memory_bandwidth();
     // Shared memory: the only GPU is an integrated one — its "VRAM" is a

@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicU32, Ordering};
 use crate::server::ollama_types::{ChatMessage, FunctionCall, ToolCall};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 static TOOL_CALL_SEQ: AtomicU32 = AtomicU32::new(1);
 
@@ -13,14 +13,19 @@ pub fn generate_tool_call_id() -> String {
         .unwrap_or_default()
         .subsec_nanos();
     let seq = TOOL_CALL_SEQ.fetch_add(1, Ordering::Relaxed);
-    let mixed = nanos.wrapping_mul(1_664_525).wrapping_add(seq.wrapping_mul(1_013_904_223));
+    let mixed = nanos
+        .wrapping_mul(1_664_525)
+        .wrapping_add(seq.wrapping_mul(1_013_904_223));
     format!("call{:05x}", mixed & 0xFFFFF)
 }
 
 /// Normalize any incoming/historical tool call ID into a deterministic 9-character
 /// alphanumeric string for Mistral Small 3.2 `[CALL_ID]` / `[TOOL_RESULTS]` compatibility.
 fn normalize_mistral_call_id(raw_id: &str) -> String {
-    let alnum: String = raw_id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let alnum: String = raw_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
     if alnum.len() == 9 {
         return alnum;
     }
@@ -52,9 +57,8 @@ pub fn format_chat_prompt(
         return format_gptoss_chat_prompt(messages, tools);
     }
 
-    let is_inkling2 = l.contains("inkling")
-        || l.contains("<|message_user|>")
-        || l.contains("<|content_text|>");
+    let is_inkling2 =
+        l.contains("inkling") || l.contains("<|message_user|>") || l.contains("<|content_text|>");
     if is_inkling2 {
         return format_inkling2_chat_prompt(messages, tools, l.contains("__hypura_no_think__"));
     }
@@ -64,9 +68,8 @@ pub fn format_chat_prompt(
         return format_qwen_chat_prompt(messages, tools, &l);
     }
 
-    let is_nemotron = l.contains("nemotron")
-        || l.contains("<special_10>")
-        || l.contains("<toolcall>");
+    let is_nemotron =
+        l.contains("nemotron") || l.contains("<special_10>") || l.contains("<toolcall>");
     if is_nemotron {
         return format_nemotron_chat_prompt(messages, tools, &l);
     }
@@ -122,10 +125,9 @@ pub fn format_chat_prompt(
 
     if let Some(tools_json) = tools_array {
         let clean_tools: Vec<&serde_json::Value> = match tools_json {
-            serde_json::Value::Array(arr) => arr
-                .iter()
-                .map(|t| t.get("function").unwrap_or(t))
-                .collect(),
+            serde_json::Value::Array(arr) => {
+                arr.iter().map(|t| t.get("function").unwrap_or(t)).collect()
+            }
             _ => vec![tools_json],
         };
         let tools_str = serde_json::to_string_pretty(&clean_tools).unwrap_or_default();
@@ -134,12 +136,18 @@ pub fn format_chat_prompt(
             prompt.push_str(sys);
             prompt.push_str("\n\n");
         }
-        prompt.push_str("# Tools\n\nYou may call one or more functions to assist with the user query.\n\n");
-        prompt.push_str("You are provided with function signatures within <tools></tools> XML tags:\n<tools>\n");
+        prompt.push_str(
+            "# Tools\n\nYou may call one or more functions to assist with the user query.\n\n",
+        );
+        prompt.push_str(
+            "You are provided with function signatures within <tools></tools> XML tags:\n<tools>\n",
+        );
         prompt.push_str(&tools_str);
         prompt.push_str("\n</tools>\n\nIMPORTANT TOOL CALL RULES:\n");
         prompt.push_str("1. If a function requires parameters (such as latitude, longitude, or ID) that are unknown or missing in the user query, ALWAYS call the prerequisite lookup tool FIRST (e.g., call `get_coordinates` or geocoding before searching for devices around a location).\n");
-        prompt.push_str("2. NEVER invent, guess, or hallucinate latitude, longitude, or coordinate numbers.\n");
+        prompt.push_str(
+            "2. NEVER invent, guess, or hallucinate latitude, longitude, or coordinate numbers.\n",
+        );
         prompt.push_str("3. Return each function call as a JSON object within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": \"function_name\", \"arguments\": {\"arg_name\": \"arg_value\"}}\n</tool_call>\n");
         prompt.push_str("4. When answering the user directly after tool results, provide the final answer in markdown and STOP immediately.<|im_end|>\n");
     } else if let Some(sys) = base_system {
@@ -206,7 +214,10 @@ fn format_gptoss_chat_prompt(
             to=functions.<function_name><|channel|>commentary<|message|>{\"arg_name\": \"arg_value\"}<|call|>\n\
             When no function call is needed, respond with standard text.<|end|>\n");
     } else if let Some(sys) = system_msg {
-        prompt.push_str(&format!("<|start|>system<|message|>{}<|end|>\n", sys.content));
+        prompt.push_str(&format!(
+            "<|start|>system<|message|>{}<|end|>\n",
+            sys.content
+        ));
     }
 
     for msg in messages {
@@ -240,7 +251,10 @@ fn format_gptoss_chat_prompt(
                 prompt.push_str(&format!("<|start|>tool<|message|>{}<|end|>\n", msg.content));
             }
             other => {
-                prompt.push_str(&format!("<|start|>{other}<|message|>{}<|end|>\n", msg.content));
+                prompt.push_str(&format!(
+                    "<|start|>{other}<|message|>{}<|end|>\n",
+                    msg.content
+                ));
             }
         }
     }
@@ -275,7 +289,10 @@ fn push_xml_tool_definitions(prompt: &mut String, tools_arr: &[serde_json::Value
     prompt.push_str("<tools>");
     for tool_entry in tools_arr {
         let func = tool_entry.get("function").unwrap_or(tool_entry);
-        let name = func.get("name").and_then(|v| v.as_str()).unwrap_or("unknown");
+        let name = func
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown");
         prompt.push_str("\n<function>\n<name>");
         prompt.push_str(name);
         prompt.push_str("</name>");
@@ -349,7 +366,9 @@ fn format_qwen_chat_prompt(
         });
 
         let system_msg = messages.iter().find(|m| m.role == "system");
-        let base_system = system_msg.map(|m| m.content.trim()).filter(|s| !s.is_empty());
+        let base_system = system_msg
+            .map(|m| m.content.trim())
+            .filter(|s| !s.is_empty());
 
         let explicit_think = messages
             .iter()
@@ -362,7 +381,8 @@ fn format_qwen_chat_prompt(
             .iter()
             .any(|m| (m.role == "user" || m.role == "system") && m.content.contains("/no_think"))
             || is_dense_heavy_tool_turn;
-        let is_coder_non_thinking = (hint_lower.contains("qwen3-coder") || hint_lower.contains("qwen3_coder"))
+        let is_coder_non_thinking = (hint_lower.contains("qwen3-coder")
+            || hint_lower.contains("qwen3_coder"))
             && !hint_lower.contains("<think>");
 
         if let Some(arr) = tools_slice {
@@ -423,7 +443,9 @@ fn format_qwen_chat_prompt(
                 if let Some(ref tool_calls) = msg.tool_calls {
                     for (tc_i, tc) in tool_calls.iter().enumerate() {
                         if tc_i == 0 {
-                            if !cleaned_trimmed.is_empty() || (is_dense_heavy_tool_turn && cleaned_trimmed.is_empty()) {
+                            if !cleaned_trimmed.is_empty()
+                                || (is_dense_heavy_tool_turn && cleaned_trimmed.is_empty())
+                            {
                                 prompt.push_str("\n\n");
                             }
                         } else {
@@ -437,7 +459,11 @@ fn format_qwen_chat_prompt(
                 continue;
             }
 
-            prompt.push_str(&format!("<|im_start|>{}\n{}<|im_end|>\n", msg.role, msg.content.trim()));
+            prompt.push_str(&format!(
+                "<|im_start|>{}\n{}<|im_end|>\n",
+                msg.role,
+                msg.content.trim()
+            ));
             i += 1;
         }
 
@@ -464,10 +490,9 @@ fn format_qwen_chat_prompt(
 
     if let Some(tools_json) = tools_array {
         let clean_tools: Vec<&serde_json::Value> = match tools_json {
-            serde_json::Value::Array(arr) => arr
-                .iter()
-                .map(|t| t.get("function").unwrap_or(t))
-                .collect(),
+            serde_json::Value::Array(arr) => {
+                arr.iter().map(|t| t.get("function").unwrap_or(t)).collect()
+            }
             _ => vec![tools_json],
         };
         let tools_str = serde_json::to_string_pretty(&clean_tools).unwrap_or_default();
@@ -560,10 +585,8 @@ fn format_nemotron_chat_prompt(
             if !sys_trimmed.is_empty() {
                 prompt.push_str("\n\n");
             }
-            let clean_tools: Vec<&serde_json::Value> = arr
-                .iter()
-                .map(|t| t.get("function").unwrap_or(t))
-                .collect();
+            let clean_tools: Vec<&serde_json::Value> =
+                arr.iter().map(|t| t.get("function").unwrap_or(t)).collect();
             prompt.push_str("You can use the following tools to assist the user if required:\n<AVAILABLE_TOOLS>");
             prompt.push_str(&serde_json::to_string(&clean_tools).unwrap_or_else(|_| "[]".into()));
             prompt.push_str("</AVAILABLE_TOOLS>\n\nIf you decide to call any tool(s), use the following format:\n<TOOLCALL>[{\"name\": \"tool_name1\", \"arguments\": {\"arg\": \"val\"}}]</TOOLCALL>\n\nThe user will execute tool-calls and return responses from tool(s) in this format:\n<TOOL_RESPONSE>[{\"tool_response1\"}]</TOOL_RESPONSE>\n\nBased on the tool responses, you can call additional tools if needed, correct tool calls if any errors are found, or just respond to the user.");
@@ -700,7 +723,10 @@ fn format_nemotron_chat_prompt(
             i += 1;
             continue;
         }
-        prompt.push_str(&format!("<|im_start|>{}\n{}<|im_end|>\n", msg.role, msg.content));
+        prompt.push_str(&format!(
+            "<|im_start|>{}\n{}<|im_end|>\n",
+            msg.role, msg.content
+        ));
         i += 1;
     }
 
@@ -729,10 +755,9 @@ fn format_granite_chat_prompt(
 
     if let Some(tools_json) = tools_array {
         let clean_tools: Vec<&serde_json::Value> = match tools_json {
-            serde_json::Value::Array(arr) => arr
-                .iter()
-                .map(|t| t.get("function").unwrap_or(t))
-                .collect(),
+            serde_json::Value::Array(arr) => {
+                arr.iter().map(|t| t.get("function").unwrap_or(t)).collect()
+            }
             _ => vec![tools_json],
         };
         let tools_str = serde_json::to_string_pretty(&clean_tools).unwrap_or_default();
@@ -745,7 +770,9 @@ fn format_granite_chat_prompt(
         prompt.push_str(&tools_str);
         prompt.push_str("\n\nTo call a tool, respond strictly with:\n<|tool_call|>[{\"name\": \"function_name\", \"arguments\": {\"arg\": \"val\"}}]\n\nWhen you have received the tool results and are answering the user, summarize the answer directly in markdown and STOP immediately.<|end_of_text|>\n");
     } else if let Some(sys) = base_system {
-        prompt.push_str(&format!("<|start_of_role|>system<|end_of_role|>{sys}<|end_of_text|>\n"));
+        prompt.push_str(&format!(
+            "<|start_of_role|>system<|end_of_role|>{sys}<|end_of_text|>\n"
+        ));
     }
 
     for msg in messages {
@@ -800,10 +827,7 @@ fn format_granite_chat_prompt(
 }
 
 /// Specialized prompt formatting for GLM-4 / GLM-4 MoE Lite models.
-fn format_glm_chat_prompt(
-    messages: &[ChatMessage],
-    tools: Option<&serde_json::Value>,
-) -> String {
+fn format_glm_chat_prompt(messages: &[ChatMessage], tools: Option<&serde_json::Value>) -> String {
     let mut prompt = String::new();
     prompt.push_str("[gMASK]<sop>");
 
@@ -817,10 +841,9 @@ fn format_glm_chat_prompt(
 
     if let Some(tools_json) = tools_array {
         let clean_tools: Vec<&serde_json::Value> = match tools_json {
-            serde_json::Value::Array(arr) => arr
-                .iter()
-                .map(|t| t.get("function").unwrap_or(t))
-                .collect(),
+            serde_json::Value::Array(arr) => {
+                arr.iter().map(|t| t.get("function").unwrap_or(t)).collect()
+            }
             _ => vec![tools_json],
         };
         let tools_str = serde_json::to_string_pretty(&clean_tools).unwrap_or_default();
@@ -879,7 +902,13 @@ fn format_glm_chat_prompt(
 fn format_gemma4_arg(val: &serde_json::Value, escape_keys: bool) -> String {
     match val {
         serde_json::Value::String(s) => format!("<|\"|>{s}<|\"|>"),
-        serde_json::Value::Bool(b) => if *b { "true".into() } else { "false".into() },
+        serde_json::Value::Bool(b) => {
+            if *b {
+                "true".into()
+            } else {
+                "false".into()
+            }
+        }
         serde_json::Value::Number(n) => n.to_string(),
         serde_json::Value::Null => "null".into(),
         serde_json::Value::Array(arr) => {
@@ -927,7 +956,11 @@ fn extract_gemma4_schema_type(val: &serde_json::Value) -> (String, bool) {
                     }
                 }
             }
-            if chosen.is_empty() { "STRING".into() } else { chosen }
+            if chosen.is_empty() {
+                "STRING".into()
+            } else {
+                chosen
+            }
         }
         _ => {
             if val.get("properties").is_some() {
@@ -1012,15 +1045,19 @@ fn format_gemma4_properties(props: &serde_json::Map<String, serde_json::Value>) 
                                 if let Some(req) = iv.as_array() {
                                     let req_items: Vec<String> = req
                                         .iter()
-                                        .filter_map(|r| r.as_str().map(|s| format!("<|\"|>{s}<|\"|>")))
+                                        .filter_map(|r| {
+                                            r.as_str().map(|s| format!("<|\"|>{s}<|\"|>"))
+                                        })
                                         .collect();
                                     item_parts.push(format!("required:[{}]", req_items.join(",")));
                                 }
                             } else if ik == "type" {
                                 if let Some(ts) = iv.as_str() {
-                                    item_parts.push(format!("type:<|\"|>{}<|\"|>", ts.to_uppercase()));
+                                    item_parts
+                                        .push(format!("type:<|\"|>{}<|\"|>", ts.to_uppercase()));
                                 } else {
-                                    item_parts.push(format!("type:{}", format_gemma4_arg(iv, true)));
+                                    item_parts
+                                        .push(format!("type:{}", format_gemma4_arg(iv, true)));
                                 }
                             } else {
                                 item_parts.push(format!("{ik}:{}", format_gemma4_arg(iv, true)));
@@ -1042,8 +1079,14 @@ fn format_gemma4_properties(props: &serde_json::Map<String, serde_json::Value>) 
 
 fn format_gemma4_tool_declaration(tool: &serde_json::Value) -> String {
     let func = tool.get("function").unwrap_or(tool);
-    let name = func.get("name").and_then(|n| n.as_str()).unwrap_or("unknown");
-    let desc = func.get("description").and_then(|d| d.as_str()).unwrap_or("");
+    let name = func
+        .get("name")
+        .and_then(|n| n.as_str())
+        .unwrap_or("unknown");
+    let desc = func
+        .get("description")
+        .and_then(|d| d.as_str())
+        .unwrap_or("");
     let mut out = format!("declaration:{name}{{description:<|\"|>{desc}<|\"|>");
 
     if let Some(params) = func.get("parameters").and_then(|p| p.as_object()) {
@@ -1332,7 +1375,9 @@ fn format_gemma4_chat_prompt(
                                 prompt.push_str(&format_gemma4_arg(&map[*k], false));
                             }
                             prompt.push('}');
-                        } else if let Ok(val) = serde_json::from_str::<serde_json::Value>(&tmsg.content) {
+                        } else if let Ok(val) =
+                            serde_json::from_str::<serde_json::Value>(&tmsg.content)
+                        {
                             prompt.push_str("{value:");
                             prompt.push_str(&format_gemma4_arg(&val, false));
                             prompt.push('}');
@@ -1352,10 +1397,7 @@ fn format_gemma4_chat_prompt(
                     // If the next message is the final assistant answer for this tool chain, fold it in
                     if i < messages.len()
                         && messages[i].role == "assistant"
-                        && messages[i]
-                            .tool_calls
-                            .as_ref()
-                            .is_none_or(|v| v.is_empty())
+                        && messages[i].tool_calls.as_ref().is_none_or(|v| v.is_empty())
                         && !messages[i].content.trim().is_empty()
                     {
                         let cleaned = strip_thought_blocks(&messages[i].content);
@@ -1406,7 +1448,11 @@ fn format_gemma4_chat_prompt(
             continue;
         }
 
-        let role = if msg.role == "developer" { "system" } else { msg.role.as_str() };
+        let role = if msg.role == "developer" {
+            "system"
+        } else {
+            msg.role.as_str()
+        };
         prompt.push_str("<|turn>");
         prompt.push_str(role);
         prompt.push('\n');
@@ -1425,10 +1471,7 @@ fn format_gemma4_chat_prompt(
 }
 
 /// Specialized prompt formatting for Gemma 2 / 3 models.
-fn format_gemma_chat_prompt(
-    messages: &[ChatMessage],
-    tools: Option<&serde_json::Value>,
-) -> String {
+fn format_gemma_chat_prompt(messages: &[ChatMessage], tools: Option<&serde_json::Value>) -> String {
     let mut prompt = String::new();
 
     let tools_array = tools.and_then(|val| match val {
@@ -1453,7 +1496,11 @@ fn format_gemma_chat_prompt(
             continue;
         }
 
-        let role_name = if msg.role == "assistant" { "model" } else { "user" };
+        let role_name = if msg.role == "assistant" {
+            "model"
+        } else {
+            "user"
+        };
         prompt.push_str(&format!("<start_of_turn>{role_name}\n"));
 
         if role_name == "user" && first_user {
@@ -1463,14 +1510,15 @@ fn format_gemma_chat_prompt(
             }
             if let Some(tools_json) = tools_array {
                 let clean_tools: Vec<&serde_json::Value> = match tools_json {
-                    serde_json::Value::Array(arr) => arr
-                        .iter()
-                        .map(|t| t.get("function").unwrap_or(t))
-                        .collect(),
+                    serde_json::Value::Array(arr) => {
+                        arr.iter().map(|t| t.get("function").unwrap_or(t)).collect()
+                    }
                     _ => vec![tools_json],
                 };
                 let tools_str = serde_json::to_string_pretty(&clean_tools).unwrap_or_default();
-                prompt.push_str("# Available Tools\n\nYou have access to the following tools:\n\n<tools>\n");
+                prompt.push_str(
+                    "# Available Tools\n\nYou have access to the following tools:\n\n<tools>\n",
+                );
                 prompt.push_str(&tools_str);
                 prompt.push_str("\n</tools>\n\nTo call a tool, reply in the following JSON format:\n```json\n{\n  \"name\": \"function_name\",\n  \"arguments\": {\"param_name\": \"param_value\"}\n}\n```\n\nWhen providing the final answer to the user, present your answer directly in markdown and do not call any further tools.\n\n");
             }
@@ -1672,10 +1720,9 @@ fn format_mistral_chat_prompt(
 
     if let Some(tools_json) = tools_array {
         let clean_tools: Vec<&serde_json::Value> = match tools_json {
-            serde_json::Value::Array(arr) => arr
-                .iter()
-                .map(|t| t.get("function").unwrap_or(t))
-                .collect(),
+            serde_json::Value::Array(arr) => {
+                arr.iter().map(|t| t.get("function").unwrap_or(t)).collect()
+            }
             _ => vec![tools_json],
         };
         let tools_str = serde_json::to_string_pretty(&clean_tools).unwrap_or_default();
@@ -2005,10 +2052,13 @@ pub fn parse_tool_calls(raw_output: &str) -> (String, Option<Vec<ToolCall>>) {
                             .or_else(|| p_val_str.strip_suffix('\n'))
                             .unwrap_or(p_val_str);
 
-                        if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(p_val_trimmed) {
+                        if let Ok(json_val) =
+                            serde_json::from_str::<serde_json::Value>(p_val_trimmed)
+                        {
                             arguments.insert(p_name, json_val);
                         } else {
-                            arguments.insert(p_name, serde_json::Value::String(p_val_str.to_string()));
+                            arguments
+                                .insert(p_name, serde_json::Value::String(p_val_str.to_string()));
                         }
                         param_search = &p_val_after[p_val_end + "</parameter>".len()..];
                         continue;
@@ -2037,7 +2087,12 @@ pub fn parse_tool_calls(raw_output: &str) -> (String, Option<Vec<ToolCall>>) {
             } else {
                 start_idx
             };
-            let end_offset = start_idx + "<function=".len() + func_name_end + 1 + func_end_idx + "</function>".len();
+            let end_offset = start_idx
+                + "<function=".len()
+                + func_name_end
+                + 1
+                + func_end_idx
+                + "</function>".len();
             let full_end = if let Some(tc_close) = cleaned_text[end_offset..].find("</tool_call>") {
                 end_offset + tc_close + "</tool_call>".len()
             } else {
@@ -2062,20 +2117,31 @@ pub fn parse_tool_calls(raw_output: &str) -> (String, Option<Vec<ToolCall>>) {
     for (start_tag, end_tag) in json_markers {
         while let Some(start_idx) = cleaned_text.find(start_tag) {
             let after_start = &cleaned_text[start_idx + start_tag.len()..];
-            let found_end = after_start.find(end_tag).map(|idx| (idx, end_tag.len())).or_else(|| {
-                if start_tag == "<tool_call>" {
-                    // Handle typos emitted by local models e.g. </tool__call> or unclosed tag with valid JSON
-                    after_start.find("</tool__call>").map(|idx| (idx, "</tool__call>".len()))
-                        .or_else(|| after_start.find("</toolcall>").map(|idx| (idx, "</toolcall>".len())))
-                        .or_else(|| find_matching_brace(after_start).map(|idx| (idx, 0)))
-                } else if start_tag == "<|tool_call|>" || start_tag == "<|tool_call>" {
-                    after_start.find("<|im_end|>").map(|idx| (idx, 0))
-                        .or_else(|| after_start.find("<|end_of_text|>").map(|idx| (idx, 0)))
-                        .or_else(|| after_start.find("\n\n").map(|idx| (idx, 0)))
-                } else {
-                    None
-                }
-            });
+            let found_end = after_start
+                .find(end_tag)
+                .map(|idx| (idx, end_tag.len()))
+                .or_else(|| {
+                    if start_tag == "<tool_call>" {
+                        // Handle typos emitted by local models e.g. </tool__call> or unclosed tag with valid JSON
+                        after_start
+                            .find("</tool__call>")
+                            .map(|idx| (idx, "</tool__call>".len()))
+                            .or_else(|| {
+                                after_start
+                                    .find("</toolcall>")
+                                    .map(|idx| (idx, "</toolcall>".len()))
+                            })
+                            .or_else(|| find_matching_brace(after_start).map(|idx| (idx, 0)))
+                    } else if start_tag == "<|tool_call|>" || start_tag == "<|tool_call>" {
+                        after_start
+                            .find("<|im_end|>")
+                            .map(|idx| (idx, 0))
+                            .or_else(|| after_start.find("<|end_of_text|>").map(|idx| (idx, 0)))
+                            .or_else(|| after_start.find("\n\n").map(|idx| (idx, 0)))
+                    } else {
+                        None
+                    }
+                });
 
             if let Some((end_idx, matched_end_len)) = found_end {
                 let raw_inner = after_start[..end_idx].trim();
@@ -2127,7 +2193,10 @@ pub fn parse_tool_calls(raw_output: &str) -> (String, Option<Vec<ToolCall>>) {
         let trimmed_after = after_tc.trim_start();
         let leading_ws = after_tc.len() - trimmed_after.len();
 
-        if trimmed_after.starts_with('[') && !trimmed_after.starts_with("[ARGS]") && !trimmed_after.starts_with("[CALL_ID]") {
+        if trimmed_after.starts_with('[')
+            && !trimmed_after.starts_with("[ARGS]")
+            && !trimmed_after.starts_with("[CALL_ID]")
+        {
             if let Some(bracket_len) = find_matching_bracket(trimmed_after) {
                 let candidate = &trimmed_after[..bracket_len];
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(candidate) {
@@ -2157,19 +2226,20 @@ pub fn parse_tool_calls(raw_output: &str) -> (String, Option<Vec<ToolCall>>) {
             let next_tc_rel = trimmed_after.find("[TOOL_CALLS]").unwrap_or(usize::MAX);
             if args_rel < next_tc_rel {
                 let header = trimmed_after[..args_rel].trim();
-                let (func_name, explicit_id) = if let Some((fname, cid)) = header.split_once("[CALL_ID]") {
-                    let cid_trimmed = cid.trim();
-                    (
-                        fname.trim(),
-                        if cid_trimmed.is_empty() {
-                            None
-                        } else {
-                            Some(cid_trimmed.to_string())
-                        },
-                    )
-                } else {
-                    (header, None)
-                };
+                let (func_name, explicit_id) =
+                    if let Some((fname, cid)) = header.split_once("[CALL_ID]") {
+                        let cid_trimmed = cid.trim();
+                        (
+                            fname.trim(),
+                            if cid_trimmed.is_empty() {
+                                None
+                            } else {
+                                Some(cid_trimmed.to_string())
+                            },
+                        )
+                    } else {
+                        (header, None)
+                    };
 
                 let after_args = &trimmed_after[args_rel + "[ARGS]".len()..];
                 let trimmed_args = after_args.trim_start();
@@ -2225,7 +2295,8 @@ pub fn parse_tool_calls(raw_output: &str) -> (String, Option<Vec<ToolCall>>) {
                         }
                         if !parsed.is_empty() {
                             tool_calls.extend(parsed);
-                            cleaned_text.replace_range(actual_start..actual_start + bracket_len, "");
+                            cleaned_text
+                                .replace_range(actual_start..actual_start + bracket_len, "");
                             continue;
                         }
                     }
@@ -2384,7 +2455,10 @@ fn find_matching_brace_gemma(s: &str) -> Option<usize> {
 
 /// Helper: parse Gemma 4 `function_name{param:<|"|>val<|"|>}` or `function_name{param: "val"}`
 fn parse_gemma_call(call_str: &str) -> Option<(String, serde_json::Value)> {
-    let stripped = call_str.trim().strip_prefix("call:").unwrap_or(call_str.trim());
+    let stripped = call_str
+        .trim()
+        .strip_prefix("call:")
+        .unwrap_or(call_str.trim());
     let brace_idx = stripped.find('{')?;
     let func_name = stripped[..brace_idx].trim().to_string();
     if func_name.is_empty() {
@@ -2422,9 +2496,8 @@ fn parse_json_tool_call(json_str: &str) -> Option<ToolCall> {
         // Direct object: {"name": "...", "arguments": ...}
         if let Some(name) = val.get("name").and_then(|n| n.as_str()) {
             let arguments = match val.get("arguments").or_else(|| val.get("parameters")) {
-                Some(serde_json::Value::String(s)) => {
-                    serde_json::from_str(s).unwrap_or(serde_json::Value::Object(serde_json::Map::new()))
-                }
+                Some(serde_json::Value::String(s)) => serde_json::from_str(s)
+                    .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
                 Some(obj @ serde_json::Value::Object(_)) => obj.clone(),
                 _ => serde_json::Value::Object(serde_json::Map::new()),
             };
@@ -2441,10 +2514,12 @@ fn parse_json_tool_call(json_str: &str) -> Option<ToolCall> {
         // Nested in "function": {"function": {"name": "...", "arguments": ...}}
         if let Some(func_obj) = val.get("function") {
             if let Some(name) = func_obj.get("name").and_then(|n| n.as_str()) {
-                let arguments = match func_obj.get("arguments").or_else(|| func_obj.get("parameters")) {
-                    Some(serde_json::Value::String(s)) => {
-                        serde_json::from_str(s).unwrap_or(serde_json::Value::Object(serde_json::Map::new()))
-                    }
+                let arguments = match func_obj
+                    .get("arguments")
+                    .or_else(|| func_obj.get("parameters"))
+                {
+                    Some(serde_json::Value::String(s)) => serde_json::from_str(s)
+                        .unwrap_or(serde_json::Value::Object(serde_json::Map::new())),
                     Some(obj @ serde_json::Value::Object(_)) => obj.clone(),
                     _ => serde_json::Value::Object(serde_json::Map::new()),
                 };
@@ -2734,14 +2809,6 @@ fn strip_channel_tags(text: &str) -> String {
     result
 }
 
-
-
-
-
-
-
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2814,7 +2881,10 @@ mod tests {
         assert!(tool_calls.is_some());
         let tcs = tool_calls.unwrap();
         assert_eq!(tcs[0].function.name, "calculator");
-        assert_eq!(tcs[0].function.arguments["expression"], serde_json::json!("2+2"));
+        assert_eq!(
+            tcs[0].function.arguments["expression"],
+            serde_json::json!("2+2")
+        );
     }
 
     #[test]
@@ -2826,7 +2896,10 @@ mod tests {
         let tcs = tool_calls.unwrap();
         assert_eq!(tcs.len(), 1);
         assert_eq!(tcs[0].function.name, "get_current_weather");
-        assert_eq!(tcs[0].function.arguments["location"], serde_json::json!("Tokyo"));
+        assert_eq!(
+            tcs[0].function.arguments["location"],
+            serde_json::json!("Tokyo")
+        );
     }
 
     #[test]
@@ -2838,7 +2911,10 @@ mod tests {
         let tcs = tool_calls.unwrap();
         assert_eq!(tcs.len(), 1);
         assert_eq!(tcs[0].function.name, "get_forecast");
-        assert_eq!(tcs[0].function.arguments["location"], serde_json::json!("Graz, Austria"));
+        assert_eq!(
+            tcs[0].function.arguments["location"],
+            serde_json::json!("Graz, Austria")
+        );
         assert_eq!(tcs[0].function.arguments["hours"], serde_json::json!(12));
     }
 
@@ -2851,7 +2927,10 @@ mod tests {
         let tcs = tool_calls.unwrap();
         assert_eq!(tcs.len(), 1);
         assert_eq!(tcs[0].function.name, "get_coordinates");
-        assert_eq!(tcs[0].function.arguments["location"], serde_json::json!("Göttingen"));
+        assert_eq!(
+            tcs[0].function.arguments["location"],
+            serde_json::json!("Göttingen")
+        );
     }
 
     #[test]
@@ -2873,7 +2952,9 @@ mod tests {
         let prompt = format_chat_prompt(&messages, Some(&tools), None);
         assert!(prompt.contains("# Tools"));
         assert!(prompt.contains("\"name\": \"calc\""));
-        assert!(prompt.contains("<|im_start|>user\nWhat is 2+2?<|im_end|>\n<|im_start|>assistant\n"));
+        assert!(
+            prompt.contains("<|im_start|>user\nWhat is 2+2?<|im_end|>\n<|im_start|>assistant\n")
+        );
 
         let gpt_prompt = format_chat_prompt(&messages, Some(&tools), Some("gptoss"));
         assert!(gpt_prompt.contains("<|start|>system<|message|>"));
@@ -2888,7 +2969,8 @@ mod tests {
 
         let granite_prompt = format_chat_prompt(&messages, Some(&tools), Some("granite"));
         assert!(granite_prompt.contains("<|start_of_role|>system<|end_of_role|>"));
-        assert!(granite_prompt.contains("<|start_of_role|>user<|end_of_role|>What is 2+2?<|end_of_text|>"));
+        assert!(granite_prompt
+            .contains("<|start_of_role|>user<|end_of_role|>What is 2+2?<|end_of_text|>"));
         assert!(granite_prompt.ends_with("<|start_of_role|>assistant<|end_of_role|>"));
     }
 
@@ -2933,7 +3015,10 @@ mod tests {
         let tcs = tool_calls.unwrap();
         assert_eq!(tcs.len(), 1);
         assert_eq!(tcs[0].function.name, "get_devices_around_position");
-        assert_eq!(tcs[0].function.arguments["place"], serde_json::json!("Göttingen, Germany"));
+        assert_eq!(
+            tcs[0].function.arguments["place"],
+            serde_json::json!("Göttingen, Germany")
+        );
         assert_eq!(tcs[0].function.arguments["km"], serde_json::json!(20));
     }
 
@@ -2946,7 +3031,10 @@ mod tests {
         let tcs = tool_calls.unwrap();
         assert_eq!(tcs.len(), 2);
         assert_eq!(tcs[0].function.name, "get_devices_by_name");
-        assert_eq!(tcs[0].function.arguments["dluName"], serde_json::json!("Lengden"));
+        assert_eq!(
+            tcs[0].function.arguments["dluName"],
+            serde_json::json!("Lengden")
+        );
         assert_eq!(tcs[1].function.name, "get_excel_measurement_data_by_name");
         assert_eq!(tcs[1].function.arguments["hour"], serde_json::json!(12));
     }
@@ -3006,7 +3094,10 @@ mod tests {
         let tcs = tcs.expect("expected Gemma 4 tool call");
         assert_eq!(tcs.len(), 1);
         assert_eq!(tcs[0].function.name, "read_file");
-        assert_eq!(tcs[0].function.arguments["path"], serde_json::json!("src/\"quoted\".rs"));
+        assert_eq!(
+            tcs[0].function.arguments["path"],
+            serde_json::json!("src/\"quoted\".rs")
+        );
         assert_eq!(tcs[0].id.as_ref().unwrap().len(), 9);
 
         // Turn 2: after tool execution, `<|turn>model\n...<tool_response|>` remains open
@@ -3026,7 +3117,9 @@ mod tests {
             },
         ];
         let p2 = format_chat_prompt(&turn2_msgs, Some(&tools), Some("gemma4-26b"));
-        assert!(p2.contains("<|tool_call>call:read_file{path:<|\"|>src/\"quoted\".rs<|\"|>}<tool_call|>"));
+        assert!(p2.contains(
+            "<|tool_call>call:read_file{path:<|\"|>src/\"quoted\".rs<|\"|>}<tool_call|>"
+        ));
         assert!(p2.ends_with("<|tool_response>response:read_file{value:<|\"|>[package]\nname = \"hypura\"<|\"|>}<tool_response|>"));
     }
 
@@ -3050,8 +3143,15 @@ mod tests {
             }
         }]);
 
-        let prompt = format_chat_prompt(&messages, Some(&tools), Some("nemotron_h Nemotron-3-Nano-30B-A3B"));
-        assert!(!prompt.contains("[INST]"), "Nemotron must not be routed to Mistral [INST]");
+        let prompt = format_chat_prompt(
+            &messages,
+            Some(&tools),
+            Some("nemotron_h Nemotron-3-Nano-30B-A3B"),
+        );
+        assert!(
+            !prompt.contains("[INST]"),
+            "Nemotron must not be routed to Mistral [INST]"
+        );
         assert!(prompt.contains("<|im_start|>system\n"));
         assert!(prompt.contains("<function>\n<name>list_files</name>"));
         assert!(prompt.ends_with("<|im_start|>assistant\n<think>\n"));
@@ -3119,7 +3219,9 @@ mod tests {
         assert!(prompt.starts_with("[SYSTEM_PROMPT]"));
         assert!(prompt.contains("[AVAILABLE_TOOLS][{\"function\":"));
         assert!(prompt.contains("[TOOL_CALLS]list_dir[CALL_ID]uuid12345[ARGS]{\"path\":\".\"}</s>"));
-        assert!(prompt.contains("[TOOL_RESULTS]uuid12345[TOOL_CONTENT]src/\nCargo.toml[/TOOL_RESULTS]"));
+        assert!(
+            prompt.contains("[TOOL_RESULTS]uuid12345[TOOL_CONTENT]src/\nCargo.toml[/TOOL_RESULTS]")
+        );
 
         // Parse `[THINK]...[/THINK][TOOL_CALLS]name[CALL_ID]id[ARGS]{...}` and parallel `[TOOL_CALLS]name[ARGS]{...}`
         let raw = "[THINK]Let me list files and read Cargo.toml[/THINK][TOOL_CALLS]list_dir[CALL_ID]abc123456[ARGS]{\"path\": \".\"}[TOOL_CALLS]read_file[ARGS]{\"path\": \"Cargo.toml\"}</s>";
@@ -3131,7 +3233,10 @@ mod tests {
         assert_eq!(tcs[0].id.as_deref(), Some("abc123456"));
         assert_eq!(tcs[0].function.arguments["path"], serde_json::json!("."));
         assert_eq!(tcs[1].function.name, "read_file");
-        assert_eq!(tcs[1].function.arguments["path"], serde_json::json!("Cargo.toml"));
+        assert_eq!(
+            tcs[1].function.arguments["path"],
+            serde_json::json!("Cargo.toml")
+        );
     }
 
     #[test]
@@ -3171,10 +3276,16 @@ mod tests {
             },
         ];
 
-        let prompt = format_chat_prompt(&msgs, Some(&tools), Some("qwen35moe qwen3.8-26b <function="));
+        let prompt = format_chat_prompt(
+            &msgs,
+            Some(&tools),
+            Some("qwen35moe qwen3.8-26b <function="),
+        );
         assert!(prompt.contains("<function=example_function_name>"));
         assert!(prompt.contains("<tool_call>\n<function=list_directory>\n<parameter=path>\n.\n</parameter>\n</function>\n</tool_call><|im_end|>"));
-        assert!(prompt.contains("<|im_start|>user\n<tool_response>\nCargo.toml\nsrc/\n</tool_response><|im_end|>"));
+        assert!(prompt.contains(
+            "<|im_start|>user\n<tool_response>\nCargo.toml\nsrc/\n</tool_response><|im_end|>"
+        ));
         assert!(prompt.ends_with("<|im_start|>assistant\n<think>\n"));
     }
 
@@ -3210,7 +3321,9 @@ mod tests {
         let prompt = format_chat_prompt(&msgs, Some(&tools), Some("inkling2_loop Inkling-2-Mini"));
         assert!(prompt.contains("<|message_system|>tool_declare<|content_xml|>"));
         assert!(prompt.contains("Thinking effort level: 0.2<|end_message|>"));
-        assert!(prompt.contains("<|message_user|><|content_text|>Weather in Vienna?<|end_message|>"));
+        assert!(
+            prompt.contains("<|message_user|><|content_text|>Weather in Vienna?<|end_message|>")
+        );
         assert!(prompt.ends_with("<|message_model|>"));
 
         let raw_call = "<|content_thinking|>Need weather tool.<|end_message|><|message_model|>get_weather<|content_invoke_tool_json|>{\"name\":\"get_weather\",\"args\":{\"city\":\"Vienna\"}}<|end_message|>";

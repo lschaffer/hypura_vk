@@ -7,10 +7,10 @@ use crate::compute::inference::{
 };
 use crate::model::gguf::GgufFile;
 use crate::profiler;
+use crate::scheduler::types::StorageTier;
 use crate::server::ollama_types::GgufInfo;
 use crate::server::profiles::{ModelProfile, ModelProfileStore};
 use crate::server::registry::{ModelRegistry, RegisteredModel};
-use crate::scheduler::types::StorageTier;
 
 pub struct ActiveModel {
     pub name: String,
@@ -70,15 +70,19 @@ impl ModelManager {
         requested_ctx: Option<u32>,
     ) -> anyhow::Result<(Arc<std::sync::Mutex<LoadedModel>>, String, GgufInfo)> {
         // 1. Check if an active model matches requested_name
-        let active_match = self.active_model.as_ref().map(|active| {
-            let a_lower = active.name.to_lowercase();
-            let r_lower = requested_name.to_lowercase();
-            a_lower == r_lower
-                || requested_name.is_empty()
-                || a_lower.starts_with(&r_lower)
-                || r_lower.starts_with(&a_lower)
-                || active.path == std::path::Path::new(requested_name)
-        }).unwrap_or(false);
+        let active_match = self
+            .active_model
+            .as_ref()
+            .map(|active| {
+                let a_lower = active.name.to_lowercase();
+                let r_lower = requested_name.to_lowercase();
+                a_lower == r_lower
+                    || requested_name.is_empty()
+                    || a_lower.starts_with(&r_lower)
+                    || r_lower.starts_with(&a_lower)
+                    || active.path == std::path::Path::new(requested_name)
+            })
+            .unwrap_or(false);
 
         if active_match {
             let active = self.active_model.as_mut().unwrap();
@@ -310,7 +314,8 @@ impl ModelManager {
             // Ensure we never unload a model while a request is in flight:
             // 1. Arc::strong_count(&active.loaded) > 1 means an active route handler currently holds a reference.
             // 2. active.loaded.try_lock().is_err() means a thread is actively executing inference inside the lock.
-            let is_busy = Arc::strong_count(&active.loaded) > 1 || active.loaded.try_lock().is_err();
+            let is_busy =
+                Arc::strong_count(&active.loaded) > 1 || active.loaded.try_lock().is_err();
             if is_busy {
                 active.last_used = Instant::now();
                 return false;

@@ -58,7 +58,10 @@ impl NvmePrefetcher {
             let file = match crate::platform::open_uncached(&path_clone) {
                 Ok(f) => f,
                 Err(e) => {
-                    tracing::error!("NvmePrefetcher: failed to open {}: {e}", path_clone.display());
+                    tracing::error!(
+                        "NvmePrefetcher: failed to open {}: {e}",
+                        path_clone.display()
+                    );
                     return;
                 }
             };

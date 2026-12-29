@@ -75,7 +75,10 @@ pub fn load_cached_profile() -> anyhow::Result<Option<HardwareProfile>> {
     match serde_json::from_str::<HardwareProfile>(&json) {
         Ok(profile) => Ok(Some(profile)),
         Err(e) => {
-            tracing::warn!("Ignoring unreadable hardware profile {}: {e}", path.display());
+            tracing::warn!(
+                "Ignoring unreadable hardware profile {}: {e}",
+                path.display()
+            );
             Ok(None)
         }
     }

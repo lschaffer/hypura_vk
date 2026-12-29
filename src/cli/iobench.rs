@@ -50,11 +50,7 @@ pub fn run(model_path: &str, read_gb: f64) -> anyhow::Result<()> {
         if (pct.abs()) < 0.5 {
             println!("  {label:<42} {:.2} GB/s", bw / 1e9);
         } else {
-            println!(
-                "  {label:<42} {:.2} GB/s  ({sign}{:.1}%)",
-                bw / 1e9,
-                pct
-            );
+            println!("  {label:<42} {:.2} GB/s  ({sign}{:.1}%)", bw / 1e9, pct);
         }
     };
 
@@ -89,7 +85,9 @@ pub fn run(model_path: &str, read_gb: f64) -> anyhow::Result<()> {
         println!("    >> Uncached I/O is a significant bottleneck ({nocache_impact:.0}% throughput loss)");
     }
     if scatter_impact > 30.0 {
-        println!("    >> Per-tensor scattered reads cost {scatter_impact:.0}% throughput vs sequential");
+        println!(
+            "    >> Per-tensor scattered reads cost {scatter_impact:.0}% throughput vs sequential"
+        );
     }
     if mt_gain > 10.0 {
         println!("    >> Multi-threading helps: +{mt_gain:.0}% with 4 threads");
@@ -124,11 +122,21 @@ fn read_full(file: &platform::FileHandle, dst: *mut u8, size: usize, file_offset
 }
 
 /// Sequential reads through a region in BLOCK_SIZE chunks. Returns bytes read.
-fn read_sequential(file: &platform::FileHandle, buf: *mut u8, file_start: u64, total: usize) -> usize {
+fn read_sequential(
+    file: &platform::FileHandle,
+    buf: *mut u8,
+    file_start: u64,
+    total: usize,
+) -> usize {
     let mut offset = 0;
     while offset < total {
         let chunk = BLOCK_SIZE.min(total - offset);
-        read_full(file, unsafe { buf.add(offset) }, chunk, file_start + offset as u64);
+        read_full(
+            file,
+            unsafe { buf.add(offset) },
+            chunk,
+            file_start + offset as u64,
+        );
         offset += chunk;
     }
     offset
@@ -334,11 +342,7 @@ fn test_mt_uncached_reclaim(
 }
 
 /// Variant F: scattered per-tensor reads (simulates Hypura's actual pattern).
-fn test_scattered_reads(
-    path: &Path,
-    gguf: &GgufFile,
-    max_bytes: usize,
-) -> anyhow::Result<f64> {
+fn test_scattered_reads(path: &Path, gguf: &GgufFile, max_bytes: usize) -> anyhow::Result<f64> {
     let file = platform::open_uncached(path)?;
     let buf = alloc_aligned(BLOCK_SIZE);
 

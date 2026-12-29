@@ -2,10 +2,7 @@ use std::path::PathBuf;
 
 use hypura::server::registry::ModelRegistry;
 
-pub fn run(
-    models_dir: Option<PathBuf>,
-    ollama_dir: Option<PathBuf>,
-) -> anyhow::Result<()> {
+pub fn run(models_dir: Option<PathBuf>, ollama_dir: Option<PathBuf>) -> anyhow::Result<()> {
     let registry = ModelRegistry::new(models_dir, ollama_dir);
 
     println!();
@@ -34,11 +31,7 @@ pub fn run(
     for model in list {
         let size_str = format_bytes(model.size);
         let param_str = format_params(model.metadata.parameter_count);
-        let quant_str = model
-            .metadata
-            .quantization
-            .as_deref()
-            .unwrap_or("unknown");
+        let quant_str = model.metadata.quantization.as_deref().unwrap_or("unknown");
 
         println!(
             "  {:<36} {:<10} {:<12} {:<8} {:<8} {:<10}",

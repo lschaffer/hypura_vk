@@ -124,9 +124,6 @@ mod tests {
             ExpertTensorType::from_name("blk.0.ffn_gate_up_exps.weight"),
             Some(ExpertTensorType::GateUp)
         );
-        assert_eq!(
-            ExpertTensorType::from_name("blk.0.ffn_gate.weight"),
-            None
-        );
+        assert_eq!(ExpertTensorType::from_name("blk.0.ffn_gate.weight"), None);
     }
 }

@@ -22,12 +22,7 @@ pub unsafe fn aligned_free_impl(ptr: *mut u8) {
 
 /// Positioned read that does not advance the file cursor.
 pub unsafe fn pread(fd: i32, dst: *mut u8, size: usize, offset: u64) -> isize {
-    libc::pread(
-        fd,
-        dst as *mut libc::c_void,
-        size,
-        offset as libc::off_t,
-    )
+    libc::pread(fd, dst as *mut libc::c_void, size, offset as libc::off_t)
 }
 
 /// Open a plain (cached) file and leak the fd. Close with `libc::close`.
@@ -58,7 +53,12 @@ pub fn open_direct(path: &Path) -> io::Result<i32> {
 pub fn drop_cache_range(_fd: i32, _offset: u64, _len: usize) {
     #[cfg(target_os = "linux")]
     unsafe {
-        libc::posix_fadvise(_fd, _offset as libc::off_t, _len as libc::off_t, libc::POSIX_FADV_DONTNEED);
+        libc::posix_fadvise(
+            _fd,
+            _offset as libc::off_t,
+            _len as libc::off_t,
+            libc::POSIX_FADV_DONTNEED,
+        );
     }
 }
 

@@ -156,16 +156,22 @@ async fn delete_handler(
     // If active model is being deleted, unload it first
     if let Some(ref active) = manager.active_model {
         if active.name.eq_ignore_ascii_case(&req.name)
-            || active.name.to_lowercase().contains(&req.name.to_lowercase())
+            || active
+                .name
+                .to_lowercase()
+                .contains(&req.name.to_lowercase())
         {
             manager.active_model = None;
         }
     }
 
-    let target_dir = custom_dir_override
-        .or_else(|| manager.registry.custom_dir.clone());
+    let target_dir = custom_dir_override.or_else(|| manager.registry.custom_dir.clone());
 
-    match crate::model::pull::delete_model_files(&req.name, target_dir.as_deref(), &mut manager.registry) {
+    match crate::model::pull::delete_model_files(
+        &req.name,
+        target_dir.as_deref(),
+        &mut manager.registry,
+    ) {
         Ok((name, bytes_freed)) => {
             tracing::info!("Deleted model '{}' (freed {} bytes)", name, bytes_freed);
             StatusCode::OK.into_response()
@@ -321,27 +327,24 @@ async fn generate_handler(
     });
 
     if req.stream {
-        let body = streaming::ndjson_generate_stream(
-            model_name,
-            token_rx,
-            result_rx,
-            request_start,
-            0,
-        );
+        let body =
+            streaming::ndjson_generate_stream(model_name, token_rx, result_rx, request_start, 0);
         (
             StatusCode::OK,
             [
                 (header::CONTENT_TYPE, "application/x-ndjson"),
                 (header::CACHE_CONTROL, "no-cache"),
                 (header::CONNECTION, "keep-alive"),
-                (axum::http::HeaderName::from_static("x-accel-buffering"), "no"),
+                (
+                    axum::http::HeaderName::from_static("x-accel-buffering"),
+                    "no",
+                ),
             ],
             body,
         )
             .into_response()
     } else {
-        let result =
-            collect_generate(model_name, token_rx, result_rx, request_start, 0).await;
+        let result = collect_generate(model_name, token_rx, result_rx, request_start, 0).await;
         Json(result).into_response()
     }
 }
@@ -432,22 +435,23 @@ async fn chat_handler(
     });
 
     if req.stream {
-        let body =
-            streaming::ndjson_chat_stream(model_name, token_rx, result_rx, request_start, 0);
+        let body = streaming::ndjson_chat_stream(model_name, token_rx, result_rx, request_start, 0);
         (
             StatusCode::OK,
             [
                 (header::CONTENT_TYPE, "application/x-ndjson"),
                 (header::CACHE_CONTROL, "no-cache"),
                 (header::CONNECTION, "keep-alive"),
-                (axum::http::HeaderName::from_static("x-accel-buffering"), "no"),
+                (
+                    axum::http::HeaderName::from_static("x-accel-buffering"),
+                    "no",
+                ),
             ],
             body,
         )
             .into_response()
     } else {
-        let result =
-            collect_chat(model_name, token_rx, result_rx, request_start, 0).await;
+        let result = collect_chat(model_name, token_rx, result_rx, request_start, 0).await;
         Json(result).into_response()
     }
 }
@@ -530,7 +534,11 @@ async fn collect_chat(
     }
     tracing::info!("CHAT RAW RESPONSE: {:?}", full_response);
     let (content, tool_calls) = crate::server::chat::parse_tool_calls(&full_response);
-    tracing::info!("PARSED TOOL CALLS: {:?}, CLEANED CONTENT: {:?}", tool_calls, content);
+    tracing::info!(
+        "PARSED TOOL CALLS: {:?}, CLEANED CONTENT: {:?}",
+        tool_calls,
+        content
+    );
     let total_ns = request_start.elapsed().as_nanos() as u64;
     let result = result_rx.await.ok();
 
@@ -734,12 +742,21 @@ async fn v1_chat_completions_handler(
     tokio::task::spawn_blocking(move || {
         let mut model = loaded.lock().unwrap();
         if token_tx.is_closed() {
-            tracing::info!("Client disconnected while waiting for model lock; skipping OpenAI chat");
+            tracing::info!(
+                "Client disconnected while waiting for model lock; skipping OpenAI chat"
+            );
             return;
         }
         let tmpl = model.model.chat_template().unwrap_or_default();
-        let no_think_hint = if no_think_flag { " __hypura_no_think__" } else { "" };
-        let full_hint = format!("{} {} {} {}{}", arch, active_model_name, model_req_name, tmpl, no_think_hint);
+        let no_think_hint = if no_think_flag {
+            " __hypura_no_think__"
+        } else {
+            ""
+        };
+        let full_hint = format!(
+            "{} {} {} {}{}",
+            arch, active_model_name, model_req_name, tmpl, no_think_hint
+        );
         let prompt = format_chat_prompt(&internal_messages, req_tools.as_ref(), Some(&full_hint));
         if !is_streaming && prompt.len() > 12000 {
             let estimated_tokens = prompt.len() / 4;
@@ -776,20 +793,18 @@ async fn v1_chat_completions_handler(
     });
 
     if req.stream {
-        let body = streaming::sse_openai_chat_stream(
-            model_name,
-            token_rx,
-            result_rx,
-            chat_id,
-            created,
-        );
+        let body =
+            streaming::sse_openai_chat_stream(model_name, token_rx, result_rx, chat_id, created);
         (
             StatusCode::OK,
             [
                 (header::CONTENT_TYPE, "text/event-stream"),
                 (header::CACHE_CONTROL, "no-cache"),
                 (header::CONNECTION, "keep-alive"),
-                (axum::http::HeaderName::from_static("x-accel-buffering"), "no"),
+                (
+                    axum::http::HeaderName::from_static("x-accel-buffering"),
+                    "no",
+                ),
             ],
             body,
         )
@@ -912,7 +927,9 @@ async fn v1_completions_handler(
     tokio::task::spawn_blocking(move || {
         let mut model = loaded.lock().unwrap();
         if token_tx.is_closed() {
-            tracing::info!("Client disconnected while waiting for model lock; skipping OpenAI completion");
+            tracing::info!(
+                "Client disconnected while waiting for model lock; skipping OpenAI completion"
+            );
             return;
         }
         let params = GenerateFromLoadedParams {
@@ -947,7 +964,10 @@ async fn v1_completions_handler(
                 (header::CONTENT_TYPE, "text/event-stream"),
                 (header::CACHE_CONTROL, "no-cache"),
                 (header::CONNECTION, "keep-alive"),
-                (axum::http::HeaderName::from_static("x-accel-buffering"), "no"),
+                (
+                    axum::http::HeaderName::from_static("x-accel-buffering"),
+                    "no",
+                ),
             ],
             body,
         )
@@ -1107,7 +1127,9 @@ async fn hypura_upsert_profile_handler(
         mmproj_path: req.mmproj_path,
     };
     match mgr.profiles.upsert(req.model.clone(), profile) {
-        Ok(()) => Json(serde_json::json!({ "status": "saved", "model": req.model })).into_response(),
+        Ok(()) => {
+            Json(serde_json::json!({ "status": "saved", "model": req.model })).into_response()
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": e.to_string() })),

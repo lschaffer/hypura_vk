@@ -57,44 +57,51 @@ pub fn compute_placement_with_context_and_kv_quant(
     let is_split = model.is_split();
 
     // Try streaming modes: sparse MoE mmap, expert-streaming, then dense FFN-streaming
-    let (mut tier_assignments, inference_mode) =
-        if let Some(assignments) = try_sparse_moe_mmap(&scored, &capacities, &metadata) {
-            tracing::info!("Sparse MoE mmap: active working set fits in RAM, using OS page cache");
-            (assignments, InferenceMode::SparseMoeMmap)
-        } else if !is_split && try_expert_streaming_assign(&scored, &capacities, &metadata).is_some() {
-            let es = try_expert_streaming_assign(&scored, &capacities, &metadata).unwrap();
-            tracing::info!("Expert-streaming placement: non-expert tensors on GPU/RAM, experts on NVMe");
-            (es, InferenceMode::ExpertStreaming)
-        } else if !is_split && try_dense_ffn_streaming_assign(&scored, &capacities, &metadata).is_some() {
-            let ds = try_dense_ffn_streaming_assign(&scored, &capacities, &metadata).unwrap();
-            tracing::info!("Dense FFN-streaming placement: attention+norms on GPU, FFN on NVMe");
-            (ds, InferenceMode::DenseFfnStreaming)
-        } else {
-            // Try LP first, fall back to greedy
-            let assignments = match lp_assign(&scored, &capacities, hardware, &metadata) {
-                Ok(a) => {
-                    tracing::debug!("LP solver produced optimal placement");
-                    a
-                }
-                Err(e) => {
-                    tracing::debug!("LP solver failed ({e}), using greedy placement");
-                    greedy_assign(&scored, &capacities, hardware, &metadata)
-                }
-            };
-            let has_nvme = assignments.values().any(|t| *t == StorageTier::Nvme);
-            let mode = if !has_nvme {
-                InferenceMode::FullResident
-            } else {
-                // Determined later by inference engine (keep-resident vs full-streaming)
-                InferenceMode::FullStreaming
-            };
-            (assignments, mode)
+    let (mut tier_assignments, inference_mode) = if let Some(assignments) =
+        try_sparse_moe_mmap(&scored, &capacities, &metadata)
+    {
+        tracing::info!("Sparse MoE mmap: active working set fits in RAM, using OS page cache");
+        (assignments, InferenceMode::SparseMoeMmap)
+    } else if !is_split && try_expert_streaming_assign(&scored, &capacities, &metadata).is_some() {
+        let es = try_expert_streaming_assign(&scored, &capacities, &metadata).unwrap();
+        tracing::info!(
+            "Expert-streaming placement: non-expert tensors on GPU/RAM, experts on NVMe"
+        );
+        (es, InferenceMode::ExpertStreaming)
+    } else if !is_split && try_dense_ffn_streaming_assign(&scored, &capacities, &metadata).is_some()
+    {
+        let ds = try_dense_ffn_streaming_assign(&scored, &capacities, &metadata).unwrap();
+        tracing::info!("Dense FFN-streaming placement: attention+norms on GPU, FFN on NVMe");
+        (ds, InferenceMode::DenseFfnStreaming)
+    } else {
+        // Try LP first, fall back to greedy
+        let assignments = match lp_assign(&scored, &capacities, hardware, &metadata) {
+            Ok(a) => {
+                tracing::debug!("LP solver produced optimal placement");
+                a
+            }
+            Err(e) => {
+                tracing::debug!("LP solver failed ({e}), using greedy placement");
+                greedy_assign(&scored, &capacities, hardware, &metadata)
+            }
         };
+        let has_nvme = assignments.values().any(|t| *t == StorageTier::Nvme);
+        let mode = if !has_nvme {
+            InferenceMode::FullResident
+        } else {
+            // Determined later by inference engine (keep-resident vs full-streaming)
+            InferenceMode::FullStreaming
+        };
+        (assignments, mode)
+    };
 
     if is_split {
         // Multi-shard split models cannot use single-file NVMe streaming buffer.
         // Remap any NVMe tier assignments to RAM so llama.cpp natively mmaps all shards.
-        let nvme_remap_count = tier_assignments.values().filter(|t| **t == StorageTier::Nvme).count();
+        let nvme_remap_count = tier_assignments
+            .values()
+            .filter(|t| **t == StorageTier::Nvme)
+            .count();
         if nvme_remap_count > 0 {
             tracing::info!(
                 "Split model detected: remapping {} NVMe tensors to RAM tier for native multi-shard mmap",
@@ -378,7 +385,11 @@ fn try_sparse_moe_mmap(
         experts_total,
         active_bytes as f64 / (1u64 << 30) as f64,
         total_bytes as f64 / (1u64 << 30) as f64,
-        if fits_gpu { " (100% GPU offload)" } else { " (partial GPU offload up to budget)" },
+        if fits_gpu {
+            " (100% GPU offload)"
+        } else {
+            " (partial GPU offload up to budget)"
+        },
     );
 
     Some(assignments)
@@ -395,7 +406,12 @@ fn try_expert_streaming_assign(
 
     let non_expert_bytes: u64 = tensors
         .iter()
-        .filter(|t| !matches!(t.role, TensorRole::MoeFusedExperts | TensorRole::NgramEmbedding))
+        .filter(|t| {
+            !matches!(
+                t.role,
+                TensorRole::MoeFusedExperts | TensorRole::NgramEmbedding
+            )
+        })
         .map(|t| t.size_bytes)
         .sum();
     let expert_bytes: u64 = tensors
@@ -435,7 +451,12 @@ fn try_expert_streaming_assign(
     // Assign non-expert tensors to GPU/RAM by score (excluding sparse N-gram embeddings)
     let mut non_experts: Vec<&ScoredTensor> = tensors
         .iter()
-        .filter(|t| !matches!(t.role, TensorRole::MoeFusedExperts | TensorRole::NgramEmbedding))
+        .filter(|t| {
+            !matches!(
+                t.role,
+                TensorRole::MoeFusedExperts | TensorRole::NgramEmbedding
+            )
+        })
         .collect();
     non_experts.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
 
@@ -496,7 +517,11 @@ fn try_dense_ffn_streaming_assign(
         .filter(|t| !is_ffn(&t.role) && !matches!(t.role, TensorRole::NgramEmbedding))
         .map(|t| t.size_bytes)
         .sum();
-    let ffn_bytes: u64 = tensors.iter().filter(|t| is_ffn(&t.role)).map(|t| t.size_bytes).sum();
+    let ffn_bytes: u64 = tensors
+        .iter()
+        .filter(|t| is_ffn(&t.role))
+        .map(|t| t.size_bytes)
+        .sum();
 
     let total = non_ffn_bytes + ffn_bytes;
     // On unified memory, only trigger NVMe streaming if the model exceeds the unified RAM capacity
@@ -543,7 +568,10 @@ fn try_dense_ffn_streaming_assign(
         }
     }
 
-    for t in tensors.iter().filter(|t| matches!(t.role, TensorRole::NgramEmbedding)) {
+    for t in tensors
+        .iter()
+        .filter(|t| matches!(t.role, TensorRole::NgramEmbedding))
+    {
         assignments.insert(t.name.clone(), StorageTier::Ram);
     }
 
@@ -854,7 +882,9 @@ fn lp_assign(
 
     // Each layer assigned to exactly one tier
     for j in 0..num_layers {
-        problem = problem.with(constraint!(layer_gpu[j] + layer_ram[j] + layer_nvme[j] == 1.0));
+        problem = problem.with(constraint!(
+            layer_gpu[j] + layer_ram[j] + layer_nvme[j] == 1.0
+        ));
     }
 
     // Layer contiguity: monotonicity — GPU layers come first (1 -> 0)
@@ -1192,9 +1222,9 @@ mod tests {
             .collect();
 
         let caps = TierCapacities {
-            gpu_bytes: 3 << 30,       // 3 GB GPU
-            ram_bytes: 4 << 30,       // 4 GB RAM
-            unified_limit: 7 << 30,   // 7 GB unified
+            gpu_bytes: 3 << 30,     // 3 GB GPU
+            ram_bytes: 4 << 30,     // 4 GB RAM
+            unified_limit: 7 << 30, // 7 GB unified
             nvme_peak_bw: 5_000_000_000,
         };
 
@@ -1202,9 +1232,18 @@ mod tests {
         let meta = make_metadata(0);
         let assignments = greedy_assign(&tensors, &caps, &hw, &meta);
 
-        let gpu_count = assignments.values().filter(|t| **t == StorageTier::Gpu).count();
-        let ram_count = assignments.values().filter(|t| **t == StorageTier::Ram).count();
-        let nvme_count = assignments.values().filter(|t| **t == StorageTier::Nvme).count();
+        let gpu_count = assignments
+            .values()
+            .filter(|t| **t == StorageTier::Gpu)
+            .count();
+        let ram_count = assignments
+            .values()
+            .filter(|t| **t == StorageTier::Ram)
+            .count();
+        let nvme_count = assignments
+            .values()
+            .filter(|t| **t == StorageTier::Nvme)
+            .count();
 
         assert_eq!(gpu_count, 3);
         assert_eq!(ram_count, 4);
@@ -1320,7 +1359,8 @@ mod tests {
         assert!(plan_64k.hot_window_tokens > 0);
 
         // Explicit override: 2k context with forced Q4_0
-        let plan_override = compute_kv_cache_plan(&meta, 2048, &assignments, &caps, Some(KvQuantization::Q4_0));
+        let plan_override =
+            compute_kv_cache_plan(&meta, 2048, &assignments, &caps, Some(KvQuantization::Q4_0));
         assert_eq!(plan_override.kv_quantization, Some(KvQuantization::Q4_0));
     }
 
@@ -1394,7 +1434,9 @@ mod tests {
 
         let assignments = greedy_assign(&scored, &caps, &hw, &meta);
         // N-gram embeddings must be scheduled to RAM, not GPU VRAM!
-        assert_eq!(assignments.get("model.ngram_embeddings.weight"), Some(&StorageTier::Ram));
+        assert_eq!(
+            assignments.get("model.ngram_embeddings.weight"),
+            Some(&StorageTier::Ram)
+        );
     }
 }
-

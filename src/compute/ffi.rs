@@ -85,7 +85,11 @@ impl LlamaModel {
         };
 
         let ptr = unsafe { hypura_sys::llama_model_load_from_file(c_path.as_ptr(), params) };
-        anyhow::ensure!(!ptr.is_null(), "Failed to load model from {}", path.display());
+        anyhow::ensure!(
+            !ptr.is_null(),
+            "Failed to load model from {}",
+            path.display()
+        );
 
         let vocab = unsafe { hypura_sys::llama_model_get_vocab(ptr) };
         anyhow::ensure!(!vocab.is_null(), "Failed to get vocab from model");
@@ -116,7 +120,11 @@ impl LlamaModel {
         params.tensor_buft_overrides = overrides;
 
         let ptr = unsafe { hypura_sys::llama_model_load_from_file(c_path.as_ptr(), params) };
-        anyhow::ensure!(!ptr.is_null(), "Failed to load model from {}", path.display());
+        anyhow::ensure!(
+            !ptr.is_null(),
+            "Failed to load model from {}",
+            path.display()
+        );
 
         let vocab = unsafe { hypura_sys::llama_model_get_vocab(ptr) };
         anyhow::ensure!(!vocab.is_null(), "Failed to get vocab from model");
@@ -345,8 +353,23 @@ pub struct LlamaContext {
 
 impl LlamaContext {
     /// Create a new inference context from a loaded model.
-    pub fn new(model: &LlamaModel, n_ctx: u32, n_batch: u32, n_threads: i32) -> anyhow::Result<Self> {
-        Self::new_inner(model, n_ctx, n_batch, n_batch, n_threads, None, std::ptr::null_mut(), None, true)
+    pub fn new(
+        model: &LlamaModel,
+        n_ctx: u32,
+        n_batch: u32,
+        n_threads: i32,
+    ) -> anyhow::Result<Self> {
+        Self::new_inner(
+            model,
+            n_ctx,
+            n_batch,
+            n_batch,
+            n_threads,
+            None,
+            std::ptr::null_mut(),
+            None,
+            true,
+        )
     }
 
     /// Create a context with a cb_eval callback for layer tracking.
@@ -359,7 +382,17 @@ impl LlamaContext {
         cb_eval: hypura_sys::ggml_backend_sched_eval_callback,
         callback_data: *mut std::ffi::c_void,
     ) -> anyhow::Result<Self> {
-        Self::new_inner(model, n_ctx, n_batch, n_batch, n_threads, cb_eval, callback_data, None, false)
+        Self::new_inner(
+            model,
+            n_ctx,
+            n_batch,
+            n_batch,
+            n_threads,
+            cb_eval,
+            callback_data,
+            None,
+            false,
+        )
     }
 
     /// Create a context with callback and KV cache quantization.
@@ -456,7 +489,9 @@ impl LlamaContext {
         // Workaround for llama.cpp graph-reuse bug on inkling2_loop hybrid ISWA + recurrent graphs,
         // where reusing the reserved n_ubatch graph causes GGML_ASSERT(i1 >= 0 && i1 < ne1) in
         // ggml_compute_forward_set_rows on the first full-ubatch prefill.
-        if model.architecture().is_some_and(|a| a.starts_with("inkling2"))
+        if model
+            .architecture()
+            .is_some_and(|a| a.starts_with("inkling2"))
             && std::env::var_os("LLAMA_GRAPH_REUSE_DISABLE").is_none()
         {
             tracing::info!("Disabling llama.cpp graph reuse for inkling2 architecture to prevent SET_ROWS crash");
@@ -501,7 +536,9 @@ impl LlamaContext {
             .ok_or_else(|| anyhow::anyhow!("Invalid unicode path"))?;
         let c_path = std::ffi::CString::new(path_str)?;
 
-        let ok = unsafe { hypura_sys::llama_state_save_file(self.ptr, c_path.as_ptr(), std::ptr::null(), 0) };
+        let ok = unsafe {
+            hypura_sys::llama_state_save_file(self.ptr, c_path.as_ptr(), std::ptr::null(), 0)
+        };
         if !ok {
             anyhow::bail!("Failed to save llama context state to {}", path.display());
         }
@@ -519,7 +556,15 @@ impl LlamaContext {
             .ok_or_else(|| anyhow::anyhow!("Invalid unicode path"))?;
         let c_path = std::ffi::CString::new(path_str)?;
 
-        let ok = unsafe { hypura_sys::llama_state_load_file(self.ptr, c_path.as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
+        let ok = unsafe {
+            hypura_sys::llama_state_load_file(
+                self.ptr,
+                c_path.as_ptr(),
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+            )
+        };
         if !ok {
             anyhow::bail!("Failed to load llama context state from {}", path.display());
         }
@@ -540,9 +585,7 @@ impl LlamaContext {
             anyhow::bail!("Failed to determine context state size");
         }
         let mut buf = vec![0u8; size];
-        let copied = unsafe {
-            hypura_sys::llama_state_get_data(self.ptr, buf.as_mut_ptr(), size)
-        };
+        let copied = unsafe { hypura_sys::llama_state_get_data(self.ptr, buf.as_mut_ptr(), size) };
         if copied == 0 {
             anyhow::bail!("Failed to copy context state to memory buffer");
         }
@@ -553,9 +596,7 @@ impl LlamaContext {
     /// Deserializes and restores context state (KV cache and recurrent hidden states)
     /// from an in-memory buffer.
     pub fn load_state_from_memory(&mut self, data: &[u8]) -> anyhow::Result<()> {
-        let read = unsafe {
-            hypura_sys::llama_state_set_data(self.ptr, data.as_ptr(), data.len())
-        };
+        let read = unsafe { hypura_sys::llama_state_set_data(self.ptr, data.as_ptr(), data.len()) };
         if read == 0 {
             anyhow::bail!("Failed to restore context state from memory buffer");
         }
@@ -651,7 +692,10 @@ impl LlamaSampler {
                     ),
                 );
             }
-            hypura_sys::llama_sampler_chain_add(ptr, hypura_sys::llama_sampler_init_top_k(params.top_k));
+            hypura_sys::llama_sampler_chain_add(
+                ptr,
+                hypura_sys::llama_sampler_init_top_k(params.top_k),
+            );
             hypura_sys::llama_sampler_chain_add(
                 ptr,
                 hypura_sys::llama_sampler_init_top_p(params.top_p, 1),

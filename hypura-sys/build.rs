@@ -8,9 +8,9 @@ use std::process::Command;
 /// several CMake directory checks misbehave with `\\?\`-prefixed paths, so we
 /// hand CMake plain absolute paths instead.
 fn canonicalize_plain(p: &Path) -> PathBuf {
-    let c = p.canonicalize().expect(
-        "vendor/llama.cpp not found — run: git submodule update --init --recursive",
-    );
+    let c = p
+        .canonicalize()
+        .expect("vendor/llama.cpp not found — run: git submodule update --init --recursive");
     let s = c.to_str().expect("non-UTF-8 path");
     if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
         return PathBuf::from(format!(r"\\{}", rest));
@@ -109,8 +109,10 @@ fn main() {
 
     let mut configure = Command::new("cmake");
     configure
-        .arg("-S").arg(&llama_dir)
-        .arg("-B").arg(&build_dir)
+        .arg("-S")
+        .arg(&llama_dir)
+        .arg("-B")
+        .arg(&build_dir)
         .arg("-DCMAKE_BUILD_TYPE=Release")
         .arg("-DBUILD_SHARED_LIBS=OFF")
         .arg("-DLLAMA_BUILD_TESTS=OFF")
@@ -144,7 +146,11 @@ fn main() {
         configure.arg("-DCMAKE_POLICY_DEFAULT_CMP0091=NEW");
         configure.arg(format!(
             "-DCMAKE_MSVC_RUNTIME_LIBRARY={}",
-            if crt_static { "MultiThreaded" } else { "MultiThreadedDLL" }
+            if crt_static {
+                "MultiThreaded"
+            } else {
+                "MultiThreadedDLL"
+            }
         ));
     }
 
@@ -278,10 +284,7 @@ fn main() {
         "cargo:rerun-if-changed={}",
         llama_dir.join("include").display()
     );
-    println!(
-        "cargo:rerun-if-changed={}",
-        llama_dir.join("src").display()
-    );
+    println!("cargo:rerun-if-changed={}", llama_dir.join("src").display());
     println!(
         "cargo:rerun-if-changed={}",
         llama_dir.join("ggml").display()

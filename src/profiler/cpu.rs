@@ -1,5 +1,5 @@
-use crate::profiler::types::CpuProfile;
 use crate::platform::sysinfo as plat;
+use crate::profiler::types::CpuProfile;
 
 pub fn profile_cpu() -> anyhow::Result<CpuProfile> {
     let model_name = plat::cpu_model_name();

@@ -37,8 +37,7 @@ pub fn profile_gpu() -> anyhow::Result<Option<GpuProfile>> {
 /// Returns the backend kind, the device
 /// description (GPU name), total device memory, and whether the device is an
 /// integrated GPU (device type GGML_BACKEND_DEVICE_TYPE_IGPU).
-fn query_gpu_device(
-) -> anyhow::Result<(GpuBackend, String, u64, bool)> {
+fn query_gpu_device() -> anyhow::Result<(GpuBackend, String, u64, bool)> {
     unsafe {
         hypura_sys::llama_backend_init();
     }
@@ -67,7 +66,10 @@ fn query_gpu_device(
         let (backend_kind, reg) = found.ok_or_else(|| anyhow::anyhow!("No GPU backend found"))?;
 
         let dev_count = unsafe { hypura_sys::ggml_backend_reg_dev_count(reg) };
-        anyhow::ensure!(dev_count > 0, "No devices found for {backend_kind:?} backend");
+        anyhow::ensure!(
+            dev_count > 0,
+            "No devices found for {backend_kind:?} backend"
+        );
 
         // Prefer a real GPU device (skip CPU devices registered under the same
         // backend); remember the first IGPU as a fallback for iGPU-only systems.
@@ -84,9 +86,10 @@ fn query_gpu_device(
                     break;
                 }
                 hypura_sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU
-                    if igpu_device.is_null() => {
-                        igpu_device = d;
-                    }
+                    if igpu_device.is_null() =>
+                {
+                    igpu_device = d;
+                }
                 _ => {}
             }
         }
@@ -94,14 +97,19 @@ fn query_gpu_device(
         if device.is_null() {
             device = igpu_device;
         }
-        anyhow::ensure!(!device.is_null(), "No GPU/IGPU device found in {backend_kind:?} backend");
+        anyhow::ensure!(
+            !device.is_null(),
+            "No GPU/IGPU device found in {backend_kind:?} backend"
+        );
 
         // Get device description (GPU name)
         let desc_ptr = unsafe { hypura_sys::ggml_backend_dev_description(device) };
         let name = if desc_ptr.is_null() {
             format!("Unknown {backend_kind:?} GPU")
         } else {
-            unsafe { CStr::from_ptr(desc_ptr) }.to_string_lossy().to_string()
+            unsafe { CStr::from_ptr(desc_ptr) }
+                .to_string_lossy()
+                .to_string()
         };
 
         // Get device memory
@@ -143,14 +151,18 @@ fn estimate_gpu_specs(name: &str, is_igpu: bool) -> (u64, f64) {
 
     // Integrated GPUs — "VRAM" is shared system memory; effective bandwidth is
     // roughly DDR4/LPDDR4x bandwidth, not GPU L2/HBM bandwidth.
-    if is_igpu || lower.contains("intel") || lower.contains("iris") || lower.contains("uhd") || lower.contains("vega") {
+    if is_igpu
+        || lower.contains("intel")
+        || lower.contains("iris")
+        || lower.contains("uhd")
+        || lower.contains("vega")
+    {
         return (30_000_000_000, 1.1);
     }
 
     tracing::warn!("Unknown GPU '{name}', using conservative estimates");
     (68_250_000_000, 2.6)
 }
-
 
 #[cfg(test)]
 mod tests {

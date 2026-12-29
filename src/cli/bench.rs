@@ -26,7 +26,9 @@ pub fn run(
     force: bool,
 ) -> anyhow::Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(run_async(model_path, baseline, context, max_tokens, prompt, force))
+    rt.block_on(run_async(
+        model_path, baseline, context, max_tokens, prompt, force,
+    ))
 }
 
 async fn run_async(
@@ -154,7 +156,14 @@ async fn run_async(
 
         let wall_start = Instant::now();
         let handle = tokio::task::spawn_blocking(move || {
-            generate_blocking(&path_c, &prompt_c, &config_c, baseline_ngl, token_tx, telemetry)
+            generate_blocking(
+                &path_c,
+                &prompt_c,
+                &config_c,
+                baseline_ngl,
+                token_tx,
+                telemetry,
+            )
         });
 
         // Drain tokens (discard output)
@@ -192,7 +201,10 @@ async fn run_async(
     } else {
         "Hypura (all in GPU+RAM)"
     };
-    println!("  {}: {run_label}", if run_baseline { "Run 2" } else { "Run" });
+    println!(
+        "  {}: {run_label}",
+        if run_baseline { "Run 2" } else { "Run" }
+    );
     println!("    Running...");
 
     let (token_tx, mut token_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -206,7 +218,14 @@ async fn run_async(
     let wall_start = Instant::now();
     let handle = tokio::task::spawn_blocking(move || {
         generate_with_nvme_scheduling(
-            &path_c, &prompt_c, &config_c, n_gpu_layers, &plan_c, &gguf_c, token_tx, telemetry,
+            &path_c,
+            &prompt_c,
+            &config_c,
+            n_gpu_layers,
+            &plan_c,
+            &gguf_c,
+            token_tx,
+            telemetry,
         )
     });
 
@@ -238,7 +257,11 @@ async fn run_async(
         hardware: HardwareInfo {
             cpu: hardware.cpu.model_name.clone(),
             ram_gb: hardware.memory.total_bytes as f64 / (1u64 << 30) as f64,
-            gpu: hardware.gpu.as_ref().map(|g| g.name.clone()).unwrap_or_default(),
+            gpu: hardware
+                .gpu
+                .as_ref()
+                .map(|g| g.name.clone())
+                .unwrap_or_default(),
             nvme_seq_gbps: hardware
                 .storage
                 .first()
@@ -268,15 +291,13 @@ async fn run_async(
             tokens_generated: hypura_result.tokens_generated,
             wall_time_ms: hypura_wall_ms,
         },
-        speedup: baseline_result
-            .as_ref()
-            .and_then(|(b, _)| {
-                if b.tok_per_sec_avg > 0.0 {
-                    Some(hypura_result.tok_per_sec_avg / b.tok_per_sec_avg)
-                } else {
-                    None
-                }
-            }),
+        speedup: baseline_result.as_ref().and_then(|(b, _)| {
+            if b.tok_per_sec_avg > 0.0 {
+                Some(hypura_result.tok_per_sec_avg / b.tok_per_sec_avg)
+            } else {
+                None
+            }
+        }),
     };
 
     save_benchmark_result(&bench_result)?;
@@ -292,8 +313,15 @@ fn print_run_result(_label: &str, result: &GenerationResult, wall_ms: f64) {
     } else {
         0.0
     };
-    println!("    Prompt eval:    {:.1}s ({:.1} tok/s)", result.prompt_eval_ms / 1000.0, prompt_tps);
-    println!("    Generation:     {:.1} tok/s ({} tokens)", result.tok_per_sec_avg, result.tokens_generated);
+    println!(
+        "    Prompt eval:    {:.1}s ({:.1} tok/s)",
+        result.prompt_eval_ms / 1000.0,
+        prompt_tps
+    );
+    println!(
+        "    Generation:     {:.1} tok/s ({} tokens)",
+        result.tok_per_sec_avg, result.tokens_generated
+    );
     println!("    Wall time:      {:.1}s", wall_ms / 1000.0);
     println!();
 }

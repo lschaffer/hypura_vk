@@ -88,7 +88,11 @@ impl KvCacheManager {
     }
 
     /// Restore the context / KV state from disk.
-    pub fn restore_from_disk(&mut self, ctx: &mut LlamaContext, path: &std::path::Path) -> anyhow::Result<()> {
+    pub fn restore_from_disk(
+        &mut self,
+        ctx: &mut LlamaContext,
+        path: &std::path::Path,
+    ) -> anyhow::Result<()> {
         ctx.load_state_from_file(path)
     }
 }

@@ -16,16 +16,14 @@ use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 
-use windows_sys::Win32::Foundation::{
-    GetLastError, HANDLE, INVALID_HANDLE_VALUE, NO_ERROR,
-};
+use windows_sys::Win32::Foundation::{GetLastError, HANDLE, INVALID_HANDLE_VALUE, NO_ERROR};
 use windows_sys::Win32::Storage::FileSystem::{
-    ReadFile, FILE_FLAG_NO_BUFFERING, FILE_FLAG_SEQUENTIAL_SCAN, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, OPEN_EXISTING,
+    ReadFile, FILE_FLAG_NO_BUFFERING, FILE_FLAG_SEQUENTIAL_SCAN, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Memory::{
-    DiscardVirtualMemory, VirtualAlloc, VirtualFree, MEM_DECOMMIT, MEM_RELEASE,
-    MEM_RESERVE, MEM_COMMIT, PAGE_READWRITE,
+    DiscardVirtualMemory, VirtualAlloc, VirtualFree, MEM_COMMIT, MEM_DECOMMIT, MEM_RELEASE,
+    MEM_RESERVE, PAGE_READWRITE,
 };
 
 // ---------------------------------------------------------------------------
@@ -131,22 +129,13 @@ impl UncachedFile {
     /// Positional read (pread equivalent). Does not move the file pointer.
     /// Returns bytes read (0 = EOF).
     pub fn read_at(&self, dst: *mut u8, size: u32, offset: u64) -> io::Result<usize> {
-        let mut overlapped: windows_sys::Win32::System::IO::OVERLAPPED = unsafe {
-            std::mem::zeroed()
-        };
+        let mut overlapped: windows_sys::Win32::System::IO::OVERLAPPED =
+            unsafe { std::mem::zeroed() };
         overlapped.Anonymous.Anonymous.Offset = (offset & 0xFFFF_FFFF) as u32;
         overlapped.Anonymous.Anonymous.OffsetHigh = (offset >> 32) as u32;
 
         let mut read: u32 = 0;
-        let ok = unsafe {
-            ReadFile(
-                self.handle,
-                dst as *mut _,
-                size,
-                &mut read,
-                &mut overlapped,
-            )
-        };
+        let ok = unsafe { ReadFile(self.handle, dst as *mut _, size, &mut read, &mut overlapped) };
         if ok == 0 {
             let err = unsafe { GetLastError() };
             match err {
@@ -165,7 +154,12 @@ impl UncachedFile {
     /// # Safety
     /// `dst` must point to a writable buffer of at least `size` bytes for the
     /// lifetime of this call.
-    pub unsafe fn read_exact_at(&self, mut dst: *mut u8, mut size: usize, mut offset: u64) -> io::Result<usize> {
+    pub unsafe fn read_exact_at(
+        &self,
+        mut dst: *mut u8,
+        mut size: usize,
+        mut offset: u64,
+    ) -> io::Result<usize> {
         let mut total = 0usize;
         while size > 0 {
             let chunk = size.min(u32::MAX as usize) as u32;
@@ -301,12 +295,7 @@ pub unsafe fn advise_reclaimable(ptr: *mut u8, size: usize) {
     if ok != 0 {
         // Fallback: decommit + recommit (pages become zero-on-touch).
         if VirtualFree(ptr as _, size, MEM_DECOMMIT) != 0 {
-            let _ = VirtualAlloc(
-                ptr as _,
-                size,
-                MEM_COMMIT,
-                PAGE_READWRITE,
-            );
+            let _ = VirtualAlloc(ptr as _, size, MEM_COMMIT, PAGE_READWRITE);
         }
     }
 }

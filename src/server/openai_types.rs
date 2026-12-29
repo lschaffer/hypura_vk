@@ -120,7 +120,10 @@ where
                             .or_else(|| map.get("content"))
                             .and_then(|v| v.as_str())
                         {
-                            if !joined.is_empty() && !joined.ends_with('\n') && !text.starts_with('\n') {
+                            if !joined.is_empty()
+                                && !joined.ends_with('\n')
+                                && !text.starts_with('\n')
+                            {
                                 joined.push('\n');
                             }
                             joined.push_str(text);

@@ -19,7 +19,13 @@ pub fn run(
     max_tokens: u32,
 ) -> anyhow::Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(run_async(model_path, context, prompt, interactive, max_tokens))
+    rt.block_on(run_async(
+        model_path,
+        context,
+        prompt,
+        interactive,
+        max_tokens,
+    ))
 }
 
 async fn run_async(
@@ -51,10 +57,18 @@ async fn run_async(
     let gpu_budget = compute_gpu_budget(&hardware, &metadata, context);
     let n_gpu_layers = gpu_layers_from_placement(&plan, &gguf, gpu_budget);
 
-    let has_nvme = plan.tier_assignments.values().any(|t| *t == StorageTier::Nvme);
+    let has_nvme = plan
+        .tier_assignments
+        .values()
+        .any(|t| *t == StorageTier::Nvme);
     if has_nvme {
-        println!("  NVMe scheduling: ENABLED ({} tensors on SSD)",
-            plan.tier_assignments.values().filter(|t| **t == StorageTier::Nvme).count());
+        println!(
+            "  NVMe scheduling: ENABLED ({} tensors on SSD)",
+            plan.tier_assignments
+                .values()
+                .filter(|t| **t == StorageTier::Nvme)
+                .count()
+        );
     }
 
     print_placement_header(&summary, &plan, n_gpu_layers);
@@ -73,7 +87,16 @@ async fn run_async(
     if interactive {
         run_interactive(path, &config, n_gpu_layers, &plan, &gguf, telemetry).await
     } else if let Some(prompt_text) = prompt {
-        run_single_prompt(path, prompt_text, &config, n_gpu_layers, &plan, &gguf, telemetry).await
+        run_single_prompt(
+            path,
+            prompt_text,
+            &config,
+            n_gpu_layers,
+            &plan,
+            &gguf,
+            telemetry,
+        )
+        .await
     } else {
         run_interactive(path, &config, n_gpu_layers, &plan, &gguf, telemetry).await
     }
@@ -177,7 +200,14 @@ async fn run_interactive(
 
         let handle = tokio::task::spawn_blocking(move || {
             generate_with_nvme_scheduling(
-                &path, &prompt, &cfg, n_gpu_layers, &plan_c, &gguf_c, token_tx, telem,
+                &path,
+                &prompt,
+                &cfg,
+                n_gpu_layers,
+                &plan_c,
+                &gguf_c,
+                token_tx,
+                telem,
             )
         });
 

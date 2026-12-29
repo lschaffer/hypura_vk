@@ -1,13 +1,10 @@
-use std::path::PathBuf;
 use anyhow::Result;
+use std::path::PathBuf;
 
 use hypura::model::pull::delete_model_files;
 use hypura::server::registry::ModelRegistry;
 
-pub fn run(
-    model: String,
-    models_dir: Option<PathBuf>,
-) -> Result<()> {
+pub fn run(model: String, models_dir: Option<PathBuf>) -> Result<()> {
     let mut registry = ModelRegistry::new(models_dir.clone(), None);
 
     let (deleted_name, bytes_freed) =
@@ -22,4 +19,3 @@ pub fn run(
 
     Ok(())
 }
-

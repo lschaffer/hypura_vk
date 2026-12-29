@@ -111,11 +111,20 @@ fn join_vendor_product(vendor: &str, product: &str) -> String {
     let usable = |s: &str| {
         let l = s.to_ascii_lowercase();
         !s.is_empty()
-            && !["to be filled", "system product name", "system manufacturer", "default string", "not applicable"]
-                .iter()
-                .any(|p| l.contains(p))
+            && ![
+                "to be filled",
+                "system product name",
+                "system manufacturer",
+                "default string",
+                "not applicable",
+            ]
+            .iter()
+            .any(|p| l.contains(p))
     };
-    let parts: Vec<&str> = [vendor, product].into_iter().filter(|s| usable(s)).collect();
+    let parts: Vec<&str> = [vendor, product]
+        .into_iter()
+        .filter(|s| usable(s))
+        .collect();
     if parts.is_empty() {
         "Unknown".to_string()
     } else {
@@ -139,7 +148,10 @@ mod tests {
     #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn vendor_product_join() {
-        assert_eq!(join_vendor_product("LENOVO", "20KHCTO1WW"), "LENOVO 20KHCTO1WW");
+        assert_eq!(
+            join_vendor_product("LENOVO", "20KHCTO1WW"),
+            "LENOVO 20KHCTO1WW"
+        );
         assert_eq!(join_vendor_product("ASUS", "System Product Name"), "ASUS");
         assert_eq!(join_vendor_product("To Be Filled By O.E.M.", ""), "Unknown");
     }

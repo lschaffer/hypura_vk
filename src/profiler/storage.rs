@@ -28,7 +28,10 @@ pub fn profile_storage() -> anyhow::Result<Vec<StorageProfile>> {
         _ => StorageType::Unknown,
     };
 
-    tracing::info!("Benchmarking storage at {mount} (via {})...", bench_dir.display());
+    tracing::info!(
+        "Benchmarking storage at {mount} (via {})...",
+        bench_dir.display()
+    );
 
     let (sequential_read, random_read_iops) = benchmark_storage(&bench_dir, free_bytes)?;
 
@@ -119,10 +122,7 @@ fn open_bench_file(path: &Path, file_size: usize) -> anyhow::Result<crate::platf
     Ok(file)
 }
 
-fn benchmark_sequential(
-    path: &Path,
-    file_size: usize,
-) -> anyhow::Result<BandwidthCurve> {
+fn benchmark_sequential(path: &Path, file_size: usize) -> anyhow::Result<BandwidthCurve> {
     let mut points = Vec::new();
     let mut peak_sequential: u64 = 0;
 
@@ -172,10 +172,7 @@ fn benchmark_sequential(
     })
 }
 
-fn benchmark_random_4k(
-    path: &Path,
-    file_size: usize,
-) -> anyhow::Result<u64> {
+fn benchmark_random_4k(path: &Path, file_size: usize) -> anyhow::Result<u64> {
     let file = open_bench_file(path, file_size)?;
     let buf = unsafe { aligned_alloc(4096, 4096)? };
     let max_offset = (file_size / 4096) as u64;
@@ -185,7 +182,9 @@ fn benchmark_random_4k(
 
     let start = Instant::now();
     for _ in 0..RANDOM_IOPS_READS {
-        rng_state = rng_state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        rng_state = rng_state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let block_idx = (rng_state >> 32) % max_offset;
         let offset = block_idx * 4096;
 

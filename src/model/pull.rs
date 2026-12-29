@@ -1,8 +1,8 @@
+use crate::server::ollama_types::PullResponseChunk;
+use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use anyhow::{Context, Result};
 use tokio::sync::mpsc;
-use crate::server::ollama_types::PullResponseChunk;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullSpec {
@@ -53,7 +53,8 @@ pub fn resolve_pull_spec(query: &str) -> Result<PullSpec> {
             "model.gguf"
         } else {
             raw_filename
-        }.to_string();
+        }
+        .to_string();
 
         let alias = filename
             .strip_suffix(".gguf")
@@ -72,7 +73,8 @@ pub fn resolve_pull_spec(query: &str) -> Result<PullSpec> {
     // 2. Predefined high-performance aliases for 2026 / 2025 models
     match q_lower.as_str() {
         // Gemma 4 26B (Mixture / Active-4B routing)
-        "gemma-4:26b" | "gemma4:26b" | "gemma-4-26b" | "gemma4-26b" | "gemma-4-26b-a4b" | "gemma4:26b-a4b" => {
+        "gemma-4:26b" | "gemma4:26b" | "gemma-4-26b" | "gemma4-26b" | "gemma-4-26b-a4b"
+        | "gemma4:26b-a4b" => {
             return Ok(PullSpec {
                 alias: "gemma-4-26b-a4b".into(),
                 filename: "google_gemma-4-26B-A4B-it-Q4_K_M.gguf".into(),
@@ -225,7 +227,9 @@ pub async fn resolve_pull_spec_async(query: &str) -> Result<PullSpec> {
         if parts.len() == 2 {
             return resolve_huggingface_async(parts[0], parts[1], tag_part).await;
         }
-        anyhow::bail!("Invalid Hugging Face reference '{query}'. Expected 'hf.co/owner/repo[:quant]'.");
+        anyhow::bail!(
+            "Invalid Hugging Face reference '{query}'. Expected 'hf.co/owner/repo[:quant]'."
+        );
     }
 
     // 4. Built-in aliases (if no '/' and matches sync alias table)
@@ -249,7 +253,9 @@ pub async fn resolve_pull_spec_async(query: &str) -> Result<PullSpec> {
     let (owner, repo) = (parts[0], parts[1]);
 
     let looks_like_hf = repo.to_lowercase().contains("gguf")
-        || tag_part.map(|t| t.to_lowercase().ends_with(".gguf")).unwrap_or(false)
+        || tag_part
+            .map(|t| t.to_lowercase().ends_with(".gguf"))
+            .unwrap_or(false)
         || tag_part.is_none();
 
     if looks_like_hf {
@@ -445,7 +451,10 @@ async fn resolve_ollama_registry(query: &str) -> Result<PullSpec> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("Failed to connect to Ollama registry for '{query}': {}", stderr.trim());
+        anyhow::bail!(
+            "Failed to connect to Ollama registry for '{query}': {}",
+            stderr.trim()
+        );
     }
 
     let raw = String::from_utf8_lossy(&output.stdout);
@@ -461,7 +470,8 @@ async fn resolve_ollama_registry(query: &str) -> Result<PullSpec> {
     if !(200..300).contains(&http_status) {
         anyhow::bail!(
             "Ollama registry returned HTTP {} for '{}'.",
-            http_status, query
+            http_status,
+            query
         );
     }
 
@@ -544,9 +554,9 @@ pub async fn download_model_with_progress(
     progress_tx: Option<mpsc::Sender<PullResponseChunk>>,
 ) -> Result<PathBuf> {
     let target_dir = models_dir.join(&spec.alias);
-    tokio::fs::create_dir_all(&target_dir).await.with_context(|| {
-        format!("Failed to create target directory {}", target_dir.display())
-    })?;
+    tokio::fs::create_dir_all(&target_dir)
+        .await
+        .with_context(|| format!("Failed to create target directory {}", target_dir.display()))?;
 
     let final_path = target_dir.join(&spec.filename);
     let part_path = target_dir.join(format!("{}.part", spec.filename));
@@ -835,7 +845,9 @@ mod tests {
         let spec = resolve_pull_spec("unsloth/Qwen3.8-27B-GGUF:Q4_K_M").unwrap();
         assert_eq!(spec.alias, "qwen3.8-27b-gguf");
         assert_eq!(spec.filename, "Qwen3.8-27B-Q4_K_M.gguf");
-        assert!(spec.download_url.contains("unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q4_K_M.gguf"));
+        assert!(spec
+            .download_url
+            .contains("unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q4_K_M.gguf"));
     }
 
     #[test]
@@ -850,7 +862,11 @@ mod tests {
         );
         assert_eq!(
             parse_ollama_ref("lklimek/gemma4-text:26b-a4b-it-qat"),
-            ("lklimek".into(), "gemma4-text".into(), "26b-a4b-it-qat".into())
+            (
+                "lklimek".into(),
+                "gemma4-text".into(),
+                "26b-a4b-it-qat".into()
+            )
         );
     }
 
@@ -863,7 +879,9 @@ mod tests {
                 {"mediaType": "application/vnd.ollama.image.template", "digest": "sha256:def456", "size": 128}
             ]
         }"#;
-        let spec = parse_ollama_manifest_json(gguf_manifest, "qwen2.5:3b", "library", "qwen2.5", "3b").unwrap();
+        let spec =
+            parse_ollama_manifest_json(gguf_manifest, "qwen2.5:3b", "library", "qwen2.5", "3b")
+                .unwrap();
         assert_eq!(spec.alias, "qwen2.5-3b");
         assert_eq!(spec.filename, "qwen2.5-3b.gguf");
         assert_eq!(spec.expected_size_bytes, Some(1929903008));
