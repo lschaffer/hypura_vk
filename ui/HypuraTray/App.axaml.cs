@@ -32,6 +32,7 @@ public partial class App : Application
     TrayIcon? _tray;
     NativeMenuItem? _statusItem, _startItem, _stopItem, _restartItem;
     MainWindow? _window;
+    LogWindow? _logWindow;
     readonly Dictionary<ServerState, WindowIcon> _icons = new();
     bool _refreshing;
 
@@ -82,8 +83,8 @@ public partial class App : Application
         _restartItem.Click += async (_, _) => await RestartAsync();
         var copyUrl = new NativeMenuItem("Copy Local URL");
         copyUrl.Click += (_, _) => CopyToClipboard(Client.BaseUrl);
-        var openLog = new NativeMenuItem("Open Log");
-        openLog.Click += (_, _) => OpenLog();
+        var openLog = new NativeMenuItem("Log Window…");
+        openLog.Click += (_, _) => ShowLogWindow();
         var quit = new NativeMenuItem("Quit Hypura");
         quit.Click += (_, _) => Quit();
 
@@ -187,7 +188,21 @@ public partial class App : Application
         _window.Activate();
     }
 
-    public static void OpenLog()
+    /// <summary>Show the live log window (one instance; recreated after it is closed).</summary>
+    public void ShowLogWindow()
+    {
+        if (_logWindow == null)
+        {
+            _logWindow = new LogWindow();
+            _logWindow.Closed += (_, _) => _logWindow = null;
+        }
+        _logWindow.Show();
+        if (_logWindow.WindowState == WindowState.Minimized)
+            _logWindow.WindowState = WindowState.Normal;
+        _logWindow.Activate();
+    }
+
+    public static void OpenLogInEditor()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(TraySettings.LogPath)!);
         if (!File.Exists(TraySettings.LogPath))

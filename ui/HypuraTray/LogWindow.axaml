@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sys="using:System"
+        x:Class="HypuraTray.LogWindow"
+        Title="Hypura Server Log (live)"
+        Width="900" Height="560" MinWidth="560" MinHeight="320"
+        WindowStartupLocation="CenterScreen">
+
+  <Window.Styles>
+    <Style Selector="ListBox#LogList ListBoxItem">
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="ListBox#LogList TextBlock">
+      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="#E0EBE0" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Padding="10,6" BorderThickness="0,0,0,1" BorderBrush="#33808080">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Content="Clear" Click="OnClear" />
+          <Button Content="Copy all" Click="OnCopyAll" />
+          <CheckBox x:Name="AutoScrollBox" Content="Auto-scroll" IsChecked="True"
+                    IsCheckedChanged="OnAutoScrollChanged" />
+          <CheckBox x:Name="TopmostBox" Content="Keep on top" IsCheckedChanged="OnTopmostChanged" />
+        </StackPanel>
+        <TextBlock Grid.Column="1" x:Name="StatusText" Foreground="Gray" Margin="12,0"
+                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <Button Grid.Column="2" Content="Open in Notepad" Click="OnOpenInEditor" />
+      </Grid>
+    </Border>
+
+    <ListBox x:Name="LogList" Background="#1A1C21" SelectionMode="Multiple"
+             ScrollViewer.HorizontalScrollBarVisibility="Auto">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="sys:String">
+          <TextBlock Text="{Binding}" />
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </DockPanel>
+</Window>

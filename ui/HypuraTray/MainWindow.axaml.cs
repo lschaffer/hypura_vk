@@ -113,11 +113,12 @@ public partial class MainWindow : Window
         var gen = Json.Num(s?["last_tok_per_sec"]) ?? 0;
         var prefill = Json.Num(s?["last_prefill_tok_per_sec"]) ?? 0;
         SpeedText.Text = s == null ? none
-            : gen > 0 || prefill > 0 ? $"{gen:0.0} tok/s generation · {prefill:0} tok/s prefill"
+            : LiveProgress(s) is { } live ? live
+            : gen > 0 || prefill > 0 ? $"{gen:0.0} tok/s generation · {prefill:0.0} tok/s prefill (last request)"
             : "no requests yet";
         CacheText.Text = Json.Num(s?["expert_cache_hit_rate"]) is { } hit ? $"{hit:P1}" : "n/a";
         IdleText.Text = model != null && Json.Num(s?["idle_seconds"]) is { } idle
-            ? TimeSpan.FromSeconds(idle).ToString(idle >= 3600 ? @"h\:mm\:ss" : @"m\:ss")
+            ? FormatDuration(idle)
             : none;
 
         double gpu = Json.Num(s?["gpu_bytes"]) ?? 0, ram = Json.Num(s?["ram_bytes"]) ?? 0, nvme = Json.Num(s?["nvme_bytes"]) ?? 0;
@@ -128,6 +129,29 @@ public partial class MainWindow : Window
 
         UnloadButton.IsEnabled = model != null;
     }
+
+    /// <summary>In-flight request progress, or null when the server is idle.</summary>
+    static string? LiveProgress(JsonObject s)
+    {
+        if (s["prefill_progress"] is JsonObject p && Json.Num(p["total_tokens"]) is { } total and > 0)
+        {
+            var done = Json.Num(p["processed_tokens"]) ?? 0;
+            var rate = Json.Num(p["tok_per_sec"]) ?? 0;
+            var eta = Json.Num(p["eta_secs"]) ?? 0;
+            var etaText = rate > 0 ? " · ETA " + FormatDuration(eta) : "";
+            return $"Prefilling prompt: {done:N0}/{total:N0} tokens ({done / total:P0}) · {rate:0.0} tok/s{etaText}";
+        }
+        if (s["generation_progress"] is JsonObject g)
+        {
+            var n = Json.Num(g["tokens_generated"]) ?? 0;
+            var rate = Json.Num(g["tok_per_sec"]) ?? 0;
+            return $"Generating: {n:N0} tokens · {rate:0.0} tok/s";
+        }
+        return null;
+    }
+
+    static string FormatDuration(double secs) =>
+        TimeSpan.FromSeconds(secs).ToString(secs >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
 
     static void SetBar(ProgressBar bar, TextBlock label, double bytes, double total)
     {
@@ -168,7 +192,7 @@ public partial class MainWindow : Window
         await RefreshDashboardAsync();
     }
 
-    void OnOpenLog(object? sender, RoutedEventArgs e) => App.OpenLog();
+    void OnOpenLog(object? sender, RoutedEventArgs e) => _app.ShowLogWindow();
 
     // ---- Models & profiles -------------------------------------------------
 

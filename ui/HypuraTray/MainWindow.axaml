@@ -67,7 +67,7 @@
             <Button x:Name="UnloadButton" Content="Unload model" Click="OnUnload" />
             <Button x:Name="StartButton" Content="Start server" Click="OnStart" />
             <Button x:Name="StopButton" Content="Stop server" Click="OnStop" />
-            <Button Content="Open log" Click="OnOpenLog" />
+            <Button Content="Log window" Click="OnOpenLog" />
           </StackPanel>
           <TextBlock x:Name="DashboardMessage" Classes="status" />
         </StackPanel>

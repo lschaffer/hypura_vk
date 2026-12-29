@@ -131,6 +131,22 @@ public sealed class ServerProcess : IDisposable
         }
     }
 
+    /// <summary>Truncate the log file; keeps logging if the server is running.</summary>
+    public void ClearLog()
+    {
+        lock (_logLock)
+        {
+            var wasOpen = _log != null;
+            _log?.Dispose();
+            _log = null;
+            Directory.CreateDirectory(Path.GetDirectoryName(TraySettings.LogPath)!);
+            using (new FileStream(TraySettings.LogPath, FileMode.Create, FileAccess.Write,
+                       FileShare.ReadWrite | FileShare.Delete)) { }
+            if (wasOpen)
+                OpenLog();
+        }
+    }
+
     void Log(string line)
     {
         lock (_logLock)
