@@ -208,14 +208,12 @@ fn main() {
         println!("cargo:rustc-link-lib=dylib=advapi32");
     }
 
-    // C++ standard library
-    #[cfg(target_os = "windows")]
-    {
-        // MSVC links the C++ runtime automatically via the default toolchain
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        println!("cargo:rustc-link-lib=c++");
+    // C++ standard library: MSVC links its runtime automatically; macOS clang
+    // builds against libc++; Linux gcc/clang default to libstdc++.
+    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("windows") => {}
+        Ok("macos") | Ok("ios") => println!("cargo:rustc-link-lib=c++"),
+        _ => println!("cargo:rustc-link-lib=stdc++"),
     }
 
     // Compile our custom buffer type C shim

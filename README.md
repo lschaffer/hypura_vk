@@ -101,7 +101,14 @@ The binary is at `target\release\hypura.exe`.
 - CMake ≥ 3.14
 - `libclang` (for bindgen)
 - `libvulkan-dev` + an installed Vulkan driver (Mesa/NVIDIA), and `pkg-config`
-- Optional: `glslc`/`glslangValidator` if the llama.cpp Vulkan shaders need building
+- `glslc` (Vulkan shader compiler) and `spirv-headers`
+
+On Ubuntu 24.04:
+
+```sh
+sudo apt-get install build-essential cmake ninja-build pkg-config libclang-dev \
+    libvulkan-dev glslc spirv-headers vulkan-tools
+```
 
 ```sh
 git clone --recurse-submodules https://github.com/t8/hypura.git
