@@ -2690,13 +2690,17 @@ fn intercept_router_output(
 ) {
     let t = unsafe { &*tensor };
 
-    if t.data.is_null() {
+    if t.data.is_null() || t.type_ != hypura_sys::ggml_type_GGML_TYPE_I32 {
+        return;
+    }
+    if t.ne[0] <= 0 || t.ne[1] <= 0 {
         return;
     }
 
+    // 4096 covers 256-expert MoE models (Qwen 4) with plenty of margin.
     let n_experts = t.ne[0] as usize;
-    let n_tokens = t.ne[1].max(1) as usize;
-    if n_experts == 0 || n_experts > 64 {
+    let n_tokens = t.ne[1] as usize;
+    if n_experts > 4096 {
         return;
     }
 
@@ -2705,13 +2709,45 @@ fn intercept_router_output(
         return;
     }
 
-    let data = t.data as *const i32;
+    let total_elems = match n_experts.checked_mul(n_tokens) {
+        Some(n) if n <= 4_194_304 => n,
+        _ => return,
+    };
+    let nbytes = total_elems * std::mem::size_of::<i32>();
+    if nbytes > unsafe { hypura_sys::ggml_nbytes(tensor) } {
+        tracing::debug!(
+            "Router tensor layer {} smaller than {}x{} i32; skipping interception",
+            layer_idx,
+            n_experts,
+            n_tokens
+        );
+        return;
+    }
+
+    // On Vulkan (unlike Metal unified memory) `t.data` of a backend-allocated
+    // tensor is a device address, so copy through the backend when it has a buffer.
+    let has_buf = !t.buffer.is_null()
+        || (!t.view_src.is_null() && !unsafe { (*t.view_src).buffer }.is_null());
+    let mut host_buf = vec![0i32; total_elems];
+    unsafe {
+        if has_buf {
+            hypura_sys::ggml_backend_tensor_get(
+                tensor,
+                host_buf.as_mut_ptr() as *mut std::ffi::c_void,
+                0,
+                nbytes,
+            );
+        } else {
+            std::ptr::copy_nonoverlapping(t.data as *const i32, host_buf.as_mut_ptr(), total_elems);
+        }
+    }
+
     let mut expert_ids = Vec::with_capacity(k * n_tokens);
 
     for token in 0..n_tokens {
         let row_start = token * n_experts;
         for i in 0..k {
-            let id = unsafe { *data.add(row_start + i) };
+            let id = host_buf[row_start + i];
             if id >= 0 && (id as u32) < state.num_experts_total {
                 expert_ids.push(id as u32);
             }
