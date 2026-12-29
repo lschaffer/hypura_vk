@@ -136,7 +136,7 @@ is kept.
 ## 4. Subsystem-by-subsystem migration
 
 ### 4.1 `hypura-sys/build.rs`
-- CMake flags per §3.2; keep `GGML_CPU=ON`, `GGML_CPU_REPACK=OFF`, BLAS/OPENMP/NATIVE off.
+- CMake flags per §3.2; keep `GGML_CPU=ON`, BLAS/OPENMP/NATIVE off. `GGML_CPU_REPACK=ON` (enabled with the upstream 0.3.x sync for faster x86 kernels on RAM-resident layers).
 - Keep `GGML_CPU_ARM_ARCH` tuning for `aarch64` (Linux ARM servers benefit identically); add x86_64 note: `GGML_NATIVE=OFF` stays for portable release binaries.
 - Remove framework links; add per-OS Vulkan linking (`cfg(target_os)` in build script is fine — it's build-time selection, not a macOS code path).
 - Keep bindgen pipeline (`wrapper.h` → `llama.h`, `ggml*.h`, `gguf.h`, `hypura_buft.h`); verify no `ggml-metal.h` sneaks into bindings.

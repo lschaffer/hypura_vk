@@ -469,6 +469,13 @@ impl LlamaContext {
         params.n_threads_batch = n_threads;
         params.offload_kqv = true;
         params.op_offload = op_offload;
+        // Compact sliding-window KV caches instead of full-context SWA buffers
+        // (Gemma 4 26B at 48K ctx: ~5.1 GiB -> ~200 MiB of VRAM). Prefix reuse
+        // already falls back to a full reset when SWA trimming is impossible.
+        // `HYPURA_SWA_FULL=1` restores llama.cpp's full-size behaviour.
+        params.swa_full = std::env::var("HYPURA_SWA_FULL")
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
 
         if let Some(kv) = kv_quant {
             let ggml_type = match kv {

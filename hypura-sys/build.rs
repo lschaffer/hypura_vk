@@ -128,7 +128,8 @@ fn main() {
         .arg("-DGGML_NATIVE=OFF")
         .arg("-DGGML_BLAS=OFF")
         .arg("-DGGML_OPENMP=OFF")
-        .arg("-DGGML_CPU_REPACK=OFF");
+        // Repacked (interleaved) Q4_0/IQ4_NL/Q8_0 kernels for RAM-resident layers.
+        .arg("-DGGML_CPU_REPACK=ON");
 
     // Ninja is the proven-good generator for the MSVC + Vulkan toolchain
     // (single-config, no Visual Studio generator path quirks). On Unix we use
