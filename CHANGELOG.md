@@ -4,6 +4,59 @@ All notable changes to the **Hypura** project are documented in this file.
 
 ---
 
+## [Unreleased]
+
+### 🪟 Windows/Vulkan Port — Milestone 2, Tray App & Upstream Sync
+
+#### Upstream 0.2.8 → 0.3.8 sync, steps 1–2 (see `docs/UPSTREAM_SYNC.md`)
+
+- **Fix:** `intercept_router_output` read the MoE router tensor's `data`
+  pointer directly, which on Vulkan is device memory (garbage expert IDs or
+  a crash). Router IDs are now copied via `ggml_backend_tensor_get` when the
+  tensor has a backend buffer. Expert cap raised 64 → 4096 (Qwen 4 has 256),
+  plus I32 type and `ggml_nbytes` bounds checks.
+- **Compact sliding-window KV caches** (`swa_full = false`): SWA layers
+  allocate window + ubatch cells instead of the full context (Gemma 4 26B at
+  48K: ~5.1 GiB → ~200 MiB). `HYPURA_SWA_FULL=1` restores the old behaviour.
+- **`GGML_CPU_REPACK=ON`**: interleaved CPU kernels. Only takes effect on
+  CPU-only setups; with a Vulkan device present llama.cpp keeps CPU weights in
+  the GPU host buffer type.
+
+#### Windows tray app (`ui/HypuraTray`, Avalonia, .NET 10)
+
+- Tray icon coloured by server state; single instance; spawns
+  `hypura serve` (port 6000) in a `KILL_ON_JOB_CLOSE` Job Object, logging to
+  `%LOCALAPPDATA%\Hypura\logs\hypura.log`; detects an already running server.
+- Dashboard (status, tok/s, expert cache hit rate, GPU/RAM/NVMe tier bars,
+  Unload, start/stop), Models tab with per-model profile editor, Settings
+  saved to `%LOCALAPPDATA%\Hypura\tray.json`.
+- Models folder picker; an empty models dir falls back to `models\` next to
+  `hypura.exe`.
+
+#### Server
+
+- `GET /api/hypura/status`, `POST /api/hypura/unload` and
+  `GET/POST/DELETE /api/hypura/profiles` (per-model `context_size`,
+  `kv_quant`, `reasoning_effort` in `~/.hypura/profiles.json`, override with
+  `HYPURA_PROFILES_PATH`).
+- Registry skips hidden directories generically.
+
+#### Vulkan scheduling & profiler
+
+- `GpuBackend::Vulkan` profiler; split-budget placement for discrete GPUs
+  (GPU tier = VRAM − KV − runtime overhead, RAM tier independent); runtime
+  overhead capped at 25% of VRAM so small cards keep a usable weight budget.
+- Profiler: storage benchmark on the models-dir volume with uncached reads,
+  machine model from DMI / SMBIOS, `PROFILE_VERSION` so pre-port profiles
+  re-run.
+
+#### Cleanup
+
+- macOS/Metal code paths, artifacts and terminology removed; workspace is
+  clippy-clean and `cargo fmt`-formatted.
+
+---
+
 ## [0.2.0-windows-vulkan.1] - 2026-12-15
 
 ### 🪟 Windows/Vulkan Port — Milestone 1

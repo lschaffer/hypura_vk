@@ -150,7 +150,9 @@ hypura serve ./model.gguf
 `ui/HypuraTray` is a small Avalonia (.NET 10) tray app that starts
 `hypura serve` on port 6000 and shows a dashboard, a models/profile editor and
 settings. It uses `hypura.exe` next to itself, else the repo's
-`target\release\hypura.exe`.
+`target\release\hypura.exe`. Models are read from the folder chosen in
+Settings, or from `models\` next to `hypura.exe` if none is set
+(`~/.ollama/models` is always scanned too).
 
 ```sh
 cargo build --release
@@ -250,6 +252,10 @@ Options:
   --port <PORT>        Port to bind to [default: 8080]
   --context <N>        Maximum context length [default: 4096]
 ```
+
+Sliding-window attention models (e.g. Gemma 4) use a compact SWA KV cache
+sized to the window rather than the full context. Set `HYPURA_SWA_FULL=1` to
+allocate full-context SWA buffers instead.
 
 ## Architecture
 
