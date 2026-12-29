@@ -159,6 +159,9 @@ hypura serve ./model.gguf
 | `POST /api/show` | Ollama | Model metadata |
 | `POST /api/generate` | Ollama | Text completion (streaming NDJSON or single response) |
 | `POST /api/chat` | Ollama | Chat completion (streaming NDJSON or single response) |
+| `GET /api/hypura/status` | Hypura | Loaded model, tier placement (GPU/RAM/NVMe bytes), GPU layers, last gen/prefill tok/s, expert cache hit rate |
+| `POST /api/hypura/unload` | Hypura | Unload the active model now (409 while a request is running) |
+| `GET/POST/DELETE /api/hypura/profiles` | Hypura | Per-model defaults (`context_size`, `kv_quant`, `reasoning_effort`) stored in `~/.hypura/profiles.json` (override with `HYPURA_PROFILES_PATH`) |
 
 ---
 

@@ -39,6 +39,15 @@ pub fn router(state: Arc<AppState>) -> Router {
 
     Router::new()
         .route("/", get(health_handler))
+        // Hypura telemetry, lifecycle & per-model profiles API
+        .route("/api/hypura/status", get(hypura_status_handler))
+        .route("/api/hypura/unload", post(hypura_unload_handler))
+        .route(
+            "/api/hypura/profiles",
+            get(hypura_list_profiles_handler)
+                .post(hypura_upsert_profile_handler)
+                .delete(hypura_delete_profile_handler),
+        )
         // Ollama API
         .route("/api/version", get(version_handler))
         .route("/api/tags", get(tags_handler))
@@ -286,6 +295,7 @@ async fn generate_handler(
     let (result_tx, result_rx) = oneshot::channel::<GenerationResult>();
     let telemetry = state.telemetry.clone();
 
+    let manager_for_perf = state.manager.clone();
     tokio::task::spawn_blocking(move || {
         let mut model = loaded.lock().unwrap();
         if token_tx.is_closed() {
@@ -301,6 +311,7 @@ async fn generate_handler(
         let result = crate::compute::inference::generate_from_loaded(&mut model, params);
         match result {
             Ok(gen_result) => {
+                record_perf(&manager_for_perf, &gen_result);
                 let _ = result_tx.send(gen_result);
             }
             Err(e) => {
@@ -376,6 +387,7 @@ async fn chat_handler(
     let model_req_name = req.model.clone();
     let active_model_name = model_name.clone();
 
+    let manager_for_perf = state.manager.clone();
     tokio::task::spawn_blocking(move || {
         let mut model = loaded.lock().unwrap();
         if token_tx.is_closed() {
@@ -410,6 +422,7 @@ async fn chat_handler(
         let result = crate::compute::inference::generate_from_loaded(&mut model, params);
         match result {
             Ok(gen_result) => {
+                record_perf(&manager_for_perf, &gen_result);
                 let _ = result_tx.send(gen_result);
             }
             Err(e) => {
@@ -653,7 +666,24 @@ async fn v1_chat_completions_handler(
 
     // Convert OpenAIChatMessage to internal ChatMessage while resolving tool_call_id -> function name
     let mut id_to_tool_name = std::collections::HashMap::<String, String>::new();
-    let no_think_flag = req.is_thinking_disabled();
+    // A model profile's reasoning_effort applies when the request sets none.
+    // Only "off" has an effect here: the chat templates in this fork don't
+    // consume low/medium/high effort hints.
+    let profile_effort = if req.reasoning_effort.is_none() {
+        state
+            .manager
+            .lock()
+            .unwrap()
+            .profile_for(&model_name)
+            .and_then(|p| p.reasoning_effort)
+    } else {
+        None
+    };
+    let no_think_flag = req.is_thinking_disabled()
+        || matches!(
+            profile_effort.map(|e| e.to_ascii_lowercase()).as_deref(),
+            Some("off" | "none" | "disabled" | "0")
+        );
     let mut internal_messages = Vec::with_capacity(req.messages.len());
     for m in req.messages {
         let converted_calls = m.tool_calls.map(|tcs| {
@@ -700,6 +730,7 @@ async fn v1_chat_completions_handler(
     let model_req_name = req.model.clone();
     let active_model_name = model_name.clone();
 
+    let manager_for_perf = state.manager.clone();
     tokio::task::spawn_blocking(move || {
         let mut model = loaded.lock().unwrap();
         if token_tx.is_closed() {
@@ -735,6 +766,7 @@ async fn v1_chat_completions_handler(
         let result = crate::compute::inference::generate_from_loaded(&mut model, params);
         match result {
             Ok(gen_result) => {
+                record_perf(&manager_for_perf, &gen_result);
                 let _ = result_tx.send(gen_result);
             }
             Err(e) => {
@@ -876,6 +908,7 @@ async fn v1_completions_handler(
     let (result_tx, result_rx) = oneshot::channel::<GenerationResult>();
     let telemetry = state.telemetry.clone();
 
+    let manager_for_perf = state.manager.clone();
     tokio::task::spawn_blocking(move || {
         let mut model = loaded.lock().unwrap();
         if token_tx.is_closed() {
@@ -891,6 +924,7 @@ async fn v1_completions_handler(
         let result = crate::compute::inference::generate_from_loaded(&mut model, params);
         match result {
             Ok(gen_result) => {
+                record_perf(&manager_for_perf, &gen_result);
                 let _ = result_tx.send(gen_result);
             }
             Err(e) => {
@@ -956,4 +990,148 @@ fn uuid_simple() -> String {
         .unwrap_or_default()
         .as_nanos();
     format!("{:x}", nanos)
+}
+
+/// Remember the last generation/prefill speed for `/api/hypura/status`.
+/// Uses `try_lock` so a slow model load holding the manager never blocks
+/// the generation thread.
+fn record_perf(manager: &std::sync::Mutex<ModelManager>, r: &GenerationResult) {
+    let prefill_tps = if r.prompt_eval_ms > 0.0 {
+        r.prompt_tokens as f64 / (r.prompt_eval_ms / 1000.0)
+    } else {
+        0.0
+    };
+    if let Ok(mut mgr) = manager.try_lock() {
+        mgr.record_perf(r.tok_per_sec_avg, prefill_tps);
+    }
+}
+
+/// `GET /api/hypura/status` — dashboard telemetry. Same shape as upstream;
+/// features this fork doesn't have yet report neutral values
+/// (`disk_kv_*` = 0, `vision_enabled` = false, `prefill_progress` = null).
+async fn hypura_status_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let mgr = state.manager.lock().unwrap();
+    let last_tok_per_sec = mgr.last_gen_tok_per_sec;
+    let last_prefill_tok_per_sec = mgr.last_prefill_tok_per_sec;
+    if let Some(ref active) = mgr.active_model {
+        let expert_hit_rate = active
+            .loaded
+            .try_lock()
+            .ok()
+            .and_then(|l| l.expert_cache_hit_rate());
+        Json(serde_json::json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "loaded_model": active.name,
+            "architecture": active.gguf_info.architecture,
+            "inference_mode": active.inference_mode,
+            "context_size": active.context_size,
+            "n_gpu_layers": active.n_gpu_layers,
+            "gpu_bytes": active.gpu_bytes,
+            "ram_bytes": active.ram_bytes,
+            "nvme_bytes": active.nvme_bytes,
+            "expert_cache_hit_rate": expert_hit_rate,
+            "last_tok_per_sec": last_tok_per_sec,
+            "last_prefill_tok_per_sec": last_prefill_tok_per_sec,
+            "idle_seconds": active.last_used.elapsed().as_secs(),
+            "disk_kv_entries": 0,
+            "disk_kv_bytes": 0,
+            "vision_enabled": false,
+            "prefill_progress": serde_json::Value::Null,
+        }))
+    } else {
+        Json(serde_json::json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "loaded_model": serde_json::Value::Null,
+            "architecture": serde_json::Value::Null,
+            "inference_mode": serde_json::Value::Null,
+            "context_size": mgr.default_context,
+            "n_gpu_layers": 0,
+            "gpu_bytes": 0,
+            "ram_bytes": 0,
+            "nvme_bytes": 0,
+            "expert_cache_hit_rate": serde_json::Value::Null,
+            "last_tok_per_sec": last_tok_per_sec,
+            "last_prefill_tok_per_sec": last_prefill_tok_per_sec,
+            "idle_seconds": 0,
+            "disk_kv_entries": 0,
+            "disk_kv_bytes": 0,
+            "vision_enabled": false,
+            "prefill_progress": serde_json::Value::Null,
+        }))
+    }
+}
+
+/// `POST /api/hypura/unload` — 409 while a request is using the model.
+async fn hypura_unload_handler(State(state): State<Arc<AppState>>) -> Response {
+    let mut mgr = state.manager.lock().unwrap();
+    match mgr.unload_active() {
+        Ok(unloaded) => Json(serde_json::json!({"unloaded": unloaded})).into_response(),
+        Err(msg) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"error": msg, "unloaded": false})),
+        )
+            .into_response(),
+    }
+}
+
+async fn hypura_list_profiles_handler(
+    State(state): State<Arc<AppState>>,
+) -> Json<serde_json::Value> {
+    let mgr = state.manager.lock().unwrap();
+    Json(serde_json::json!({ "profiles": mgr.profiles.all() }))
+}
+
+#[derive(serde::Deserialize)]
+struct UpsertProfileRequest {
+    model: String,
+    #[serde(default)]
+    context_size: Option<u32>,
+    #[serde(default)]
+    kv_quant: Option<String>,
+    #[serde(default)]
+    reasoning_effort: Option<String>,
+    #[serde(default)]
+    mmproj_path: Option<String>,
+}
+
+/// `POST /api/hypura/profiles` — create/replace; an all-default profile deletes it.
+async fn hypura_upsert_profile_handler(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<UpsertProfileRequest>,
+) -> Response {
+    let mut mgr = state.manager.lock().unwrap();
+    let profile = crate::server::profiles::ModelProfile {
+        context_size: req.context_size,
+        kv_quant: req.kv_quant,
+        reasoning_effort: req.reasoning_effort,
+        mmproj_path: req.mmproj_path,
+    };
+    match mgr.profiles.upsert(req.model.clone(), profile) {
+        Ok(()) => Json(serde_json::json!({ "status": "saved", "model": req.model })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct DeleteProfileRequest {
+    model: String,
+}
+
+async fn hypura_delete_profile_handler(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<DeleteProfileRequest>,
+) -> Response {
+    let mut mgr = state.manager.lock().unwrap();
+    match mgr.profiles.remove(&req.model) {
+        Ok(removed) => Json(serde_json::json!({ "removed": removed })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
 }

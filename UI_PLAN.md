@@ -77,14 +77,21 @@ rule) live behind an `IPlatformHost` interface so a Linux implementation
 ## 3. Phases
 
 ### Phase U1 — Server API parity with upstream (Rust; prerequisite)
-- [ ] **U1.1** Port `GET /api/hypura/status` (fields: version, loaded_model,
+- [x] **U1.1** Port `GET /api/hypura/status` (fields: version, loaded_model,
       architecture, inference_mode, context_size, n_gpu_layers, gpu/ram/nvme
       bytes, expert_cache_hit_rate, last_tok_per_sec,
       last_prefill_tok_per_sec, idle_seconds, disk_kv_entries/bytes,
       vision_enabled, prefill_progress). Fields this fork can't fill yet → `null`.
-- [ ] **U1.2** Port `POST /api/hypura/unload`.
-- [ ] **U1.3** Port profile store (`~/.hypura/profiles.json`) +
+      *Done: unsupported fields keep upstream's types instead of `null`
+      (`disk_kv_*` = 0, `vision_enabled` = false); `prefill_progress` = null.
+      Last gen/prefill tok/s recorded after each request (tok/s half of U1.4).*
+- [x] **U1.2** Port `POST /api/hypura/unload`. *Done: 409 while busy.*
+- [x] **U1.3** Port profile store (`~/.hypura/profiles.json`) +
       `GET/POST/DELETE /api/hypura/profiles`; apply profile overrides on load.
+      *Done: ctx and KV quant applied on load; `reasoning_effort: "off"`
+      disables thinking on `/v1/chat/completions` when the request sets no
+      effort; `mmproj_path` stored only (no vision yet). Path overridable via
+      `HYPURA_PROFILES_PATH`.*
 - [ ] **U1.4** Prefill progress + tok/s tracking in the server manager;
       `HYPURA_PREFILL_UBATCH`, `HYPURA_STREAM_PREFILL_REASONING` env support.
 - [ ] **U1.5** Add a graceful-shutdown hook to `serve` (Ctrl+C / Ctrl+Break /

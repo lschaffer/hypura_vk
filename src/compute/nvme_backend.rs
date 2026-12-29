@@ -357,6 +357,11 @@ unsafe impl Send for PrefetchState {}
 unsafe impl Sync for PrefetchState {}
 
 impl PrefetchState {
+    /// Neuron (expert) cache hit rate as a fraction [0.0, 1.0].
+    pub fn expert_cache_hit_rate(&self) -> f64 {
+        self.neuron_cache.lock().unwrap().hit_rate()
+    }
+
     /// Submit a layer load to the I/O pool. Decomposes into tasks based on
     /// expert-aware loading when router selections are available.
     fn submit_layer_load(&self, layer_idx: u32) {

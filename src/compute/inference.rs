@@ -90,6 +90,13 @@ pub struct LoadedModel {
     _keep_resident: bool,
 }
 
+impl LoadedModel {
+    /// Expert (neuron) cache hit rate when NVMe expert streaming is active.
+    pub fn expert_cache_hit_rate(&self) -> Option<f64> {
+        self.prefetch_state.as_ref().map(|p| p.expert_cache_hit_rate())
+    }
+}
+
 /// Strategy for loading a non-NVMe model onto GPU + CPU without over-wiring unified memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PartialOffloadStrategy {

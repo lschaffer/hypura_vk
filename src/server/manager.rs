@@ -8,7 +8,9 @@ use crate::compute::inference::{
 use crate::model::gguf::GgufFile;
 use crate::profiler;
 use crate::server::ollama_types::GgufInfo;
+use crate::server::profiles::{ModelProfile, ModelProfileStore};
 use crate::server::registry::{ModelRegistry, RegisteredModel};
+use crate::scheduler::types::StorageTier;
 
 pub struct ActiveModel {
     pub name: String,
@@ -18,6 +20,11 @@ pub struct ActiveModel {
     pub context_size: u32,
     pub last_used: Instant,
     pub entry: RegisteredModel,
+    pub n_gpu_layers: i32,
+    pub gpu_bytes: u64,
+    pub ram_bytes: u64,
+    pub nvme_bytes: u64,
+    pub inference_mode: String,
 }
 
 pub struct ModelManager {
@@ -25,6 +32,9 @@ pub struct ModelManager {
     pub active_model: Option<ActiveModel>,
     pub default_context: u32,
     pub default_kv_quant: Option<crate::scheduler::types::KvQuantization>,
+    pub profiles: ModelProfileStore,
+    pub last_gen_tok_per_sec: f64,
+    pub last_prefill_tok_per_sec: f64,
 }
 
 impl ModelManager {
@@ -39,6 +49,9 @@ impl ModelManager {
             active_model: None,
             default_context,
             default_kv_quant,
+            profiles: ModelProfileStore::load(),
+            last_gen_tok_per_sec: 0.0,
+            last_prefill_tok_per_sec: 0.0,
         };
 
         if let Some(initial_name_or_path) = initial_model_path {
@@ -75,11 +88,16 @@ impl ModelManager {
                 131072
             };
 
-            // Desired context: if client requested a context, clamp to model native limit;
-            // otherwise use default_context or currently loaded context_size
+            // Desired context: prefer explicit request, then model profile, then server default;
+            // always clamp to the model's native maximum context length.
+            let profile_ctx = self
+                .profiles
+                .resolve(&active.name)
+                .and_then(|p| p.context_size);
             let needed_ctx = requested_ctx
-                .map(|c| c.min(max_model_ctx))
-                .unwrap_or(self.default_context);
+                .or(profile_ctx)
+                .unwrap_or(self.default_context)
+                .min(max_model_ctx);
 
             // If current model context capacity already covers the needed context, reuse it directly
             if active.context_size >= needed_ctx {
@@ -133,9 +151,14 @@ impl ModelManager {
         } else {
             131072
         };
+        let profile_ctx = self
+            .profiles
+            .resolve(&resolved.name)
+            .and_then(|p| p.context_size);
         let target_context = requested_ctx
-            .map(|c| c.min(max_model_ctx))
-            .unwrap_or(self.default_context);
+            .or(profile_ctx)
+            .unwrap_or(self.default_context)
+            .min(max_model_ctx);
 
         // 3. Unload old model and load the requested model
         self.load_model_entry(&resolved, target_context)
@@ -167,14 +190,32 @@ impl ModelManager {
             }
         };
 
+        let profile_kv = self
+            .profiles
+            .resolve(&model_entry.name)
+            .and_then(|p| p.parsed_kv_quant());
+        let effective_kv_quant = profile_kv.or(self.default_kv_quant);
+
         let plan = crate::scheduler::placement::compute_placement_with_context_and_kv_quant(
             &gguf,
             &hardware,
             context_size,
-            self.default_kv_quant,
+            effective_kv_quant,
         )?;
         let gpu_budget = compute_gpu_budget(&hardware, &model_entry.metadata, context_size);
         let n_gpu_layers = gpu_layers_from_placement(&plan, &gguf, gpu_budget);
+
+        let mut gpu_bytes = 0u64;
+        let mut ram_bytes = 0u64;
+        let mut nvme_bytes = 0u64;
+        for t in &gguf.tensors {
+            match plan.tier_assignments.get(&t.name) {
+                Some(StorageTier::Gpu) | None => gpu_bytes += t.size_bytes,
+                Some(StorageTier::Ram) => ram_bytes += t.size_bytes,
+                Some(StorageTier::Nvme) => nvme_bytes += t.size_bytes,
+            }
+        }
+        let inference_mode = format!("{:?}", plan.inference_mode);
 
         let config = InferenceConfig {
             n_ctx: context_size,
@@ -193,6 +234,11 @@ impl ModelManager {
             context_size,
             last_used: Instant::now(),
             entry: model_entry.clone(),
+            n_gpu_layers,
+            gpu_bytes,
+            ram_bytes,
+            nvme_bytes,
+            inference_mode,
         });
 
         tracing::info!(
@@ -228,6 +274,33 @@ impl ModelManager {
         };
 
         self.load_model_entry(&entry, context_size)
+    }
+
+    /// Immediately unload the active model if no request is currently running.
+    pub fn unload_active(&mut self) -> Result<bool, &'static str> {
+        let Some(ref active) = self.active_model else {
+            return Ok(false);
+        };
+        let is_busy = Arc::strong_count(&active.loaded) > 1 || active.loaded.try_lock().is_err();
+        if is_busy {
+            return Err("Model is currently busy serving a request");
+        }
+        tracing::info!("Unloading active model '{}' on user request", active.name);
+        self.active_model = None;
+        Ok(true)
+    }
+
+    pub fn profile_for(&self, model_name: &str) -> Option<ModelProfile> {
+        self.profiles.resolve(model_name).cloned()
+    }
+
+    pub fn record_perf(&mut self, gen_tps: f64, prefill_tps: f64) {
+        if gen_tps > 0.0 {
+            self.last_gen_tok_per_sec = gen_tps;
+        }
+        if prefill_tps > 0.0 {
+            self.last_prefill_tok_per_sec = prefill_tps;
+        }
     }
 
     /// Check if the active model has been idle for longer than `idle_timeout` and unload it if so.
@@ -270,9 +343,34 @@ mod tests {
             active_model: None,
             default_context: 2048,
             default_kv_quant: None,
+            profiles: ModelProfileStore::default(),
+            last_gen_tok_per_sec: 0.0,
+            last_prefill_tok_per_sec: 0.0,
         };
 
         // No model loaded -> returns false
         assert!(!manager.maybe_unload_idle(std::time::Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn test_unload_and_perf_without_model() {
+        let mut manager = ModelManager {
+            registry: ModelRegistry::new(None, None),
+            active_model: None,
+            default_context: 2048,
+            default_kv_quant: None,
+            profiles: ModelProfileStore::default(),
+            last_gen_tok_per_sec: 0.0,
+            last_prefill_tok_per_sec: 0.0,
+        };
+
+        // Nothing loaded -> nothing to unload, not an error.
+        assert_eq!(manager.unload_active(), Ok(false));
+
+        // Zero readings never overwrite the last real measurement.
+        manager.record_perf(12.5, 300.0);
+        manager.record_perf(0.0, 0.0);
+        assert_eq!(manager.last_gen_tok_per_sec, 12.5);
+        assert_eq!(manager.last_prefill_tok_per_sec, 300.0);
     }
 }
