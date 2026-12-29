@@ -118,6 +118,22 @@ cargo build --release
 
 The binary is at `target/release/hypura`.
 
+### CUDA backend (NVIDIA)
+
+Vulkan is the default GPU backend. On NVIDIA machines where Vulkan is
+unavailable or slower — headless containers, MIG slices — build with CUDA
+instead (needs the CUDA toolkit; `vulkan` packages are then not required):
+
+```sh
+HYPURA_GPU_BACKEND=cuda cargo build --release
+```
+
+By default this compiles kernels only for the GPU present at build time; set
+e.g. `CMAKE_CUDA_ARCHITECTURES=86` to build without a GPU attached.
+
+On a fresh Ubuntu GPU box (RunPod, Vast.ai), `scripts/linux_setup.sh` installs
+everything and builds; prefix it with `HYPURA_GPU_BACKEND=cuda` for CUDA.
+
 ## Quick start
 
 ```sh

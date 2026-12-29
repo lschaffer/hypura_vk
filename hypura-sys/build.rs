@@ -81,7 +81,7 @@ fn collect_lib_dirs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
             if let Some(stem) = stem {
                 if matches!(
                     stem.as_str(),
-                    "llama" | "ggml" | "ggml-base" | "ggml-cpu" | "ggml-vulkan"
+                    "llama" | "ggml" | "ggml-base" | "ggml-cpu" | "ggml-vulkan" | "ggml-cuda"
                 ) {
                     if let Some(parent) = path.parent() {
                         if !out.contains(&parent.to_path_buf()) {
@@ -94,8 +94,42 @@ fn collect_lib_dirs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// GPU backend compiled into llama.cpp, from `HYPURA_GPU_BACKEND`
+/// (`vulkan`, the default, or `cuda`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GpuBackend {
+    Vulkan,
+    Cuda,
+}
+
+fn gpu_backend() -> GpuBackend {
+    match env::var("HYPURA_GPU_BACKEND")
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "" | "vulkan" => GpuBackend::Vulkan,
+        "cuda" => GpuBackend::Cuda,
+        other => panic!("HYPURA_GPU_BACKEND={other:?}: expected \"vulkan\" or \"cuda\""),
+    }
+}
+
+/// CUDA toolkit root: `CUDA_PATH` (set by the Windows installer), else the
+/// Linux default `/usr/local/cuda`.
+fn cuda_root() -> Option<PathBuf> {
+    env::var_os("CUDA_PATH")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from("/usr/local/cuda")))
+        .filter(|p| p.is_dir())
+}
+
 fn main() {
     println!("cargo:rerun-if-env-changed=VULKAN_SDK");
+    println!("cargo:rerun-if-env-changed=HYPURA_GPU_BACKEND");
+    println!("cargo:rerun-if-env-changed=CUDA_PATH");
+    println!("cargo:rerun-if-env-changed=CMAKE_CUDA_ARCHITECTURES");
+    let backend = gpu_backend();
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
 
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
     let llama_dir = canonicalize_plain(&Path::new(&manifest_dir).join("../vendor/llama.cpp"));
@@ -123,7 +157,14 @@ fn main() {
         .arg("-DLLAMA_BUILD_APP=OFF")
         .arg("-DLLAMA_OPENSSL=OFF")
         .arg("-DLLAMA_CURL=OFF")
-        .arg("-DGGML_VULKAN=ON")
+        .arg(format!(
+            "-DGGML_VULKAN={}",
+            if backend == GpuBackend::Vulkan { "ON" } else { "OFF" }
+        ))
+        .arg(format!(
+            "-DGGML_CUDA={}",
+            if backend == GpuBackend::Cuda { "ON" } else { "OFF" }
+        ))
         .arg("-DGGML_CPU=ON")
         .arg("-DGGML_NATIVE=OFF")
         .arg("-DGGML_BLAS=OFF")
@@ -161,6 +202,22 @@ fn main() {
         configure.arg("-DGGML_CPU_ARM_ARCH=armv8.6-a+dotprod+fp16+i8mm");
     }
 
+    if backend == GpuBackend::Cuda {
+        // Default to the GPU present at build time; llama.cpp's own default with
+        // GGML_NATIVE=OFF compiles ~10 architectures (very slow). Override with
+        // e.g. CMAKE_CUDA_ARCHITECTURES=86 to build on a machine without a GPU.
+        let archs = env::var("CMAKE_CUDA_ARCHITECTURES").unwrap_or_else(|_| "native".into());
+        configure.arg(format!("-DCMAKE_CUDA_ARCHITECTURES={archs}"));
+        if let Some(root) = cuda_root() {
+            let nvcc = root
+                .join("bin")
+                .join(if target_os == "windows" { "nvcc.exe" } else { "nvcc" });
+            if nvcc.is_file() {
+                configure.arg(format!("-DCMAKE_CUDA_COMPILER={}", nvcc.display()));
+            }
+        }
+    }
+
     run_or_fail(&mut configure);
 
     let mut build = Command::new("cmake");
@@ -185,24 +242,45 @@ fn main() {
     println!("cargo:rustc-link-lib=static=ggml-base");
     println!("cargo:rustc-link-lib=static=ggml-cpu");
 
-    // GPU backend library produced by the Vulkan backend build
-    println!("cargo:rustc-link-lib=static=ggml-vulkan");
-
-    #[cfg(target_os = "linux")]
-    {
-        // libvulkan.so.1 from distro packages or the Linux Vulkan SDK
-        println!("cargo:rustc-link-lib=dylib=vulkan");
-    }
-    #[cfg(target_os = "windows")]
-    {
-        // vulkan-1.lib (import lib for vulkan-1.dll) from the Windows Vulkan SDK
-        if let Some(sdk) = std::env::var_os("VULKAN_SDK") {
-            let lib = PathBuf::from(sdk).join("Lib");
-            if lib.is_dir() {
-                println!("cargo:rustc-link-search=native={}", lib.display());
+    match backend {
+        GpuBackend::Vulkan => {
+            println!("cargo:rustc-link-lib=static=ggml-vulkan");
+            if target_os == "windows" {
+                // vulkan-1.lib (import lib for vulkan-1.dll) from the Windows Vulkan SDK
+                if let Some(sdk) = env::var_os("VULKAN_SDK") {
+                    let lib = PathBuf::from(sdk).join("Lib");
+                    if lib.is_dir() {
+                        println!("cargo:rustc-link-search=native={}", lib.display());
+                    }
+                }
+                println!("cargo:rustc-link-lib=dylib=vulkan-1");
+            } else {
+                // libvulkan.so.1 from distro packages or the Linux Vulkan SDK
+                println!("cargo:rustc-link-lib=dylib=vulkan");
             }
         }
-        println!("cargo:rustc-link-lib=dylib=vulkan-1");
+        GpuBackend::Cuda => {
+            println!("cargo:rustc-link-lib=static=ggml-cuda");
+            if let Some(root) = cuda_root() {
+                let lib = if target_os == "windows" {
+                    root.join("lib").join("x64")
+                } else {
+                    root.join("lib64")
+                };
+                println!("cargo:rustc-link-search=native={}", lib.display());
+                // Link-time stub for libcuda; the driver's real libcuda.so.1 is
+                // loaded at runtime (containers often lack the unversioned .so).
+                let stubs = lib.join("stubs");
+                if stubs.is_dir() {
+                    println!("cargo:rustc-link-search=native={}", stubs.display());
+                }
+            }
+            for lib in ["cudart", "cublas", "cublasLt", "cuda"] {
+                println!("cargo:rustc-link-lib=dylib={lib}");
+            }
+        }
+    }
+    if target_os == "windows" {
         // ggml-cpu probes the Windows registry (RegOpenKeyExA & friends) for
         // CPU brand strings; advapi32.lib is not linked by rustc by default.
         println!("cargo:rustc-link-lib=dylib=advapi32");
@@ -210,9 +288,9 @@ fn main() {
 
     // C++ standard library: MSVC links its runtime automatically; macOS clang
     // builds against libc++; Linux gcc/clang default to libstdc++.
-    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
-        Ok("windows") => {}
-        Ok("macos") | Ok("ios") => println!("cargo:rustc-link-lib=c++"),
+    match target_os.as_str() {
+        "windows" => {}
+        "macos" | "ios" => println!("cargo:rustc-link-lib=c++"),
         _ => println!("cargo:rustc-link-lib=stdc++"),
     }
 

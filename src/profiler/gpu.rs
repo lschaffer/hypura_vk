@@ -4,7 +4,7 @@ use crate::profiler::types::{GpuBackend, GpuProfile};
 
 pub fn profile_gpu() -> anyhow::Result<Option<GpuProfile>> {
     // The ggml backend registry enumerates whatever backends were compiled in —
-    // Vulkan (+ CPU).
+    // Vulkan or CUDA (`HYPURA_GPU_BACKEND` at build time), plus CPU.
     let (backend_kind, name, vram_bytes, is_igpu) = match query_gpu_device() {
         Ok(v) => v,
         Err(e) => {
@@ -33,7 +33,7 @@ pub fn profile_gpu() -> anyhow::Result<Option<GpuProfile>> {
 
 /// Query the ggml backend registry for the first available accelerator device.
 ///
-/// Looks for the Vulkan backend ("Vulkan" / "GGV" registration names).
+/// Looks for the compiled-in GPU backend: Vulkan ("Vulkan" / "GGV") or CUDA.
 /// Returns the backend kind, the device
 /// description (GPU name), total device memory, and whether the device is an
 /// integrated GPU (device type GGML_BACKEND_DEVICE_TYPE_IGPU).
@@ -56,9 +56,13 @@ fn query_gpu_device() -> anyhow::Result<(GpuBackend, String, u64, bool)> {
                 continue;
             }
             let name = unsafe { CStr::from_ptr(name_ptr) }.to_string_lossy();
-            // Vulkan registers as "Vulkan" (or "GGV" on some builds).
+            // Vulkan registers as "Vulkan" (or "GGV" on some builds); CUDA as "CUDA".
             if name.contains("Vulkan") || name.contains("GGV") {
                 found = Some((GpuBackend::Vulkan, r));
+                break;
+            }
+            if name.contains("CUDA") {
+                found = Some((GpuBackend::Cuda, r));
                 break;
             }
         }
