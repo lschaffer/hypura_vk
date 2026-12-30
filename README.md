@@ -84,7 +84,7 @@ card's memory bandwidth), 28 GB RAM / 6 vCPU container, CUDA 13.2 build
 
 Hypura has been verified in production agentic workflows (retrieving and analyzing live weather station telemetry and executing multi-turn tool calls):
 
-- 📺 **[CumulusAI + Hypura: Qwen 4 35B on a 24 GB CUDA GPU (RunPod) Builds AI Station Reports](https://youtu.be/9K1WtFl19i4)** — The CumulusAI agent app (Windows) uses Qwen 4 35B-A3B on a rented RTX PRO 6000 MIG 24 GB slice (CUDA) to find the lowest temperature and build last-update statistics as HTML reports.
+- 📺 **[Local AI Agent Builds Station Reports | Qwen 4 35B on 24GB CUDA GPU | Hypura](https://youtu.be/9K1WtFl19i4)** — The CumulusAI agent app (Windows) uses Qwen 4 35B-A3B on a rented RTX PRO 6000 MIG 24 GB slice (CUDA) to find the lowest temperature and build last-update statistics as HTML reports.
 - 📺 **[CumulusAI + Hypura: Gemma 4 26B Checks Datalogger Flash Space](https://youtu.be/6BRQYrkONqg)** — Live diagnostic check of remote meteorological station storage via cloud API.
 - 📺 **[CumulusAI + Hypura: Run an Oversized Qwen 3.8 27B on Mac mini M4 Pro](https://youtu.be/brzBlL2LutQ)** — Multi-station telemetry queries, temperature filtering, reasoning, and chart formatting on 24GB Unified RAM.
 - 📺 **[Tealkit + Hypura: Cross-Platform Native Agent Workflow](https://youtu.be/i28xrFum3KM)** — Windows 11 client orchestrating multi-step agent actions over LAN to a Hypura inference server.
