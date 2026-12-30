@@ -23,6 +23,28 @@ pub struct ModelMetadata {
     /// uniform `layers * kv_heads * head_dim` estimate.
     #[serde(default)]
     pub kv_layout: Option<KvLayout>,
+    /// Hybrid recurrent / linear-attention model (only every Nth layer keeps a KV
+    /// cache), detected from GGUF keys such as `full_attention_interval`,
+    /// `attention.recurrent_layers` or `ssm.*` (Qwen 3.5/3.8/4, Mamba hybrids).
+    #[serde(default)]
+    pub linear_attn_hybrid: bool,
+}
+
+/// Architectures known to be hybrid recurrent / linear-attention models, for
+/// GGUFs that lack the metadata keys used by the detection in `from_gguf`.
+pub fn is_linear_attn_hybrid_arch(architecture: &str) -> bool {
+    let arch_lower = architecture.to_lowercase();
+    arch_lower.contains("qwen35")
+        || arch_lower.contains("qwen3next")
+        || arch_lower.contains("qwen4")
+        || arch_lower.contains("nemotron_h")
+        || arch_lower.contains("falcon-h1")
+        || arch_lower.contains("granitehybrid")
+        || arch_lower.contains("plamo2")
+        || arch_lower.contains("delta")
+        || arch_lower.contains("mamba")
+        || arch_lower.contains("rwkv")
+        || arch_lower.contains("jamba")
 }
 
 /// F16 KV bytes per context token, split by attention type.
@@ -43,6 +65,11 @@ impl KvLayout {
 }
 
 impl ModelMetadata {
+    /// Hybrid recurrent / linear-attention model (metadata or known architecture).
+    pub fn is_linear_attn_hybrid(&self) -> bool {
+        self.linear_attn_hybrid || is_linear_attn_hybrid_arch(&self.architecture)
+    }
+
     /// F16 KV cache bytes for `context_length` tokens across all layers.
     pub fn kv_bytes_f16(&self, context_length: u32) -> u64 {
         if let Some(layout) = self.kv_layout {
@@ -120,6 +147,15 @@ impl ModelMetadata {
 
         let kv_layout = detect_kv_layout(gguf, &arch, num_layers, num_heads, embedding_dim);
 
+        let linear_attn_hybrid = [
+            "full_attention_interval",
+            "attention.recurrent_layers",
+            "ssm.state_size",
+            "ssm.inner_size",
+        ]
+        .iter()
+        .any(|k| gguf.get_metadata(&format!("{arch}.{k}")).is_some());
+
         Ok(Self {
             architecture: arch,
             parameter_count,
@@ -134,6 +170,7 @@ impl ModelMetadata {
             num_experts,
             num_experts_used,
             kv_layout,
+            linear_attn_hybrid,
         })
     }
 }

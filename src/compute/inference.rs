@@ -49,21 +49,6 @@ impl Default for InferenceConfig {
     }
 }
 
-/// Hybrid linear-attention / recurrent architectures (Qwen 3.5/3.8, Mamba, ...).
-pub fn is_linear_attn_hybrid(architecture: &str) -> bool {
-    let arch_lower = architecture.to_lowercase();
-    arch_lower.contains("qwen35")
-        || arch_lower.contains("qwen3next")
-        || arch_lower.contains("nemotron_h")
-        || arch_lower.contains("falcon-h1")
-        || arch_lower.contains("granitehybrid")
-        || arch_lower.contains("plamo2")
-        || arch_lower.contains("delta")
-        || arch_lower.contains("mamba")
-        || arch_lower.contains("rwkv")
-        || arch_lower.contains("jamba")
-}
-
 /// `n_ubatch` used for partially offloaded models (with or without `op_offload`).
 pub const PARTIAL_OFFLOAD_UBATCH: u32 = 256;
 
@@ -98,7 +83,7 @@ pub fn should_op_offload_partial(hw: &HardwareProfile, metadata: &ModelMetadata)
     hw.gpu.as_ref().is_some_and(|g| !g.is_integrated)
         && !hw.memory.is_unified
         && !metadata.is_moe
-        && !is_linear_attn_hybrid(&metadata.architecture)
+        && !metadata.is_linear_attn_hybrid()
 }
 
 /// Prompt prefill progress streamed to the client during long prompt evaluations
@@ -1530,7 +1515,7 @@ pub fn compute_gpu_budget(
         metadata.kv_bytes_f16(context_length)
     };
 
-    let is_linear_attn_hybrid = is_linear_attn_hybrid(&arch_lower);
+    let is_linear_attn_hybrid = metadata.is_linear_attn_hybrid();
 
     // Scale GPU KV reservation by the auto-selected KV cache quantization (Q4_0 / Q8_0),
     // matching compute_tier_capacities and compute_kv_cache_plan in placement.rs.
@@ -2609,6 +2594,7 @@ mod tests {
             num_experts: None,
             num_experts_used: None,
             kv_layout: None,
+            linear_attn_hybrid: false,
         };
 
         let budget_32k = compute_gpu_budget(&hw, &meta, 32768);
@@ -2686,6 +2672,7 @@ mod tests {
                 swa_bytes_per_token: 40 * 8 * (256 + 256) * 2,
                 sliding_window: 1024,
             }),
+            linear_attn_hybrid: false,
         };
 
         // Previously 0: a fixed 3.6 GB runtime reservation swallowed the 2 GB card.
@@ -2870,6 +2857,7 @@ mod tests {
             num_experts: None,
             num_experts_used: None,
             kv_layout: None,
+            linear_attn_hybrid: false,
         };
 
         let dense_llama_budget = compute_gpu_budget(&hw, &make_meta("llama"), 32768);

@@ -206,6 +206,7 @@ mod tests {
             num_experts: None,
             num_experts_used: None,
             kv_layout: None,
+            linear_attn_hybrid: false,
         };
 
         let kv = estimate_kv_per_token(&metadata);

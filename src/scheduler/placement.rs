@@ -198,17 +198,7 @@ fn compute_tier_capacities(
     } else {
         1.0 // F16
     };
-    let arch_lower = metadata.architecture.to_lowercase();
-    let is_linear_attn_hybrid = arch_lower.contains("qwen35")
-        || arch_lower.contains("qwen3next")
-        || arch_lower.contains("nemotron_h")
-        || arch_lower.contains("falcon-h1")
-        || arch_lower.contains("granitehybrid")
-        || arch_lower.contains("plamo2")
-        || arch_lower.contains("delta")
-        || arch_lower.contains("mamba")
-        || arch_lower.contains("rwkv")
-        || arch_lower.contains("jamba");
+    let is_linear_attn_hybrid = metadata.is_linear_attn_hybrid();
 
     let kv_headroom = if is_linear_attn_hybrid {
         ((raw_kv as f64 * kv_scale * 0.28) as u64) + 160 * 1024 * 1024
@@ -1145,6 +1135,7 @@ mod tests {
             num_experts: None,
             num_experts_used: None,
             kv_layout: None,
+            linear_attn_hybrid: false,
         }
     }
 
