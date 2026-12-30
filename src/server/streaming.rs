@@ -159,9 +159,18 @@ fn find_thought_close(open_tag: &str, close_tag: &str, after_open: &str) -> Opti
         .or_else(|| alt.and_then(|a| after_open.find(a).map(|i| (i, i + a.len()))))
 }
 
+/// First char boundary at or after byte `i` (byte offsets computed from tag
+/// lengths can land inside a multi-byte character such as an emoji).
+fn char_boundary_at_or_after(s: &str, mut i: usize) -> usize {
+    while i < s.len() && !s.is_char_boundary(i) {
+        i += 1;
+    }
+    i.min(s.len())
+}
+
 /// Length of the longest suffix of `s` that could be the start of `tag`.
 fn partial_tag_suffix_len(s: &str, tag: &str) -> usize {
-    let start_from = s.len().saturating_sub(tag.len());
+    let start_from = char_boundary_at_or_after(s, s.len().saturating_sub(tag.len()));
     for (offset, _) in s[start_from..].char_indices() {
         let suffix = &s[start_from + offset..];
         if tag.starts_with(suffix) {
@@ -369,7 +378,7 @@ impl ChatStreamFilter {
             "</s>",
         ];
         let max_check = s.len().min(20);
-        let start_from = s.len() - max_check;
+        let start_from = char_boundary_at_or_after(s, s.len() - max_check);
         for (offset, _) in s[start_from..].char_indices() {
             let idx = start_from + offset;
             let suffix = &s[idx..];
@@ -1351,6 +1360,23 @@ mod tests {
         // The end-of-turn marker never reaches content.
         assert_eq!(f.push("<|eot|>"), None);
         assert_eq!(f.finish(), None);
+    }
+
+    #[test]
+    fn test_chat_stream_filter_emoji_near_tag_holdback() {
+        // The tag hold-back checks look at the last N bytes; with emoji (and the
+        // invisible U+FE0F variation selector) that offset falls inside a character.
+        let mut f = ChatStreamFilter::new();
+        assert_eq!(f.push("<think>\nUse emojis (❄️ 🥶"), None);
+        assert_eq!(f.take_reasoning().as_deref(), Some("Use emojis (❄️ 🥶"));
+        assert_eq!(f.push(" ☀️)</think>\n"), None);
+        assert_eq!(f.take_reasoning().as_deref(), Some(" ☀️)"));
+        let mut out = String::new();
+        for piece in ["| Graz | 2,5 | ❄️", "🔵 Minimum |", "\n| Wien | 3,9 | 🥶 |"] {
+            out.push_str(&f.push(piece).unwrap_or_default());
+        }
+        out.push_str(&f.finish().unwrap_or_default());
+        assert_eq!(out, "| Graz | 2,5 | ❄️🔵 Minimum |\n| Wien | 3,9 | 🥶 |");
     }
 
     #[test]
