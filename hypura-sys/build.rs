@@ -81,7 +81,13 @@ fn collect_lib_dirs(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
             if let Some(stem) = stem {
                 if matches!(
                     stem.as_str(),
-                    "llama" | "ggml" | "ggml-base" | "ggml-cpu" | "ggml-vulkan" | "ggml-cuda"
+                    "llama"
+                        | "ggml"
+                        | "ggml-base"
+                        | "ggml-cpu"
+                        | "ggml-vulkan"
+                        | "ggml-cuda"
+                        | "shaderc_combined"
                 ) {
                     if let Some(parent) = path.parent() {
                         if !out.contains(&parent.to_path_buf()) {
@@ -270,6 +276,16 @@ fn main() {
     match backend {
         GpuBackend::Vulkan => {
             println!("cargo:rustc-link-lib=static=ggml-vulkan");
+            // Newer ggml-vulkan compiles some shaders at runtime with shaderc, built
+            // in-tree (vk-shaderc/) as shaderc_combined (shaderc + glslang +
+            // SPIRV-Tools). Older llama.cpp versions don't produce it.
+            let has_shaderc = lib_dirs.iter().any(|d| {
+                d.join("shaderc_combined.lib").is_file()
+                    || d.join("libshaderc_combined.a").is_file()
+            });
+            if has_shaderc {
+                println!("cargo:rustc-link-lib=static=shaderc_combined");
+            }
             if target_os == "windows" {
                 // vulkan-1.lib (import lib for vulkan-1.dll) from the Windows Vulkan SDK
                 if let Some(sdk) = env::var_os("VULKAN_SDK") {
