@@ -17,6 +17,10 @@ pub struct SamplingParams {
     pub max_tokens: u32,
     #[serde(default)]
     pub stop_sequences: Vec<String>,
+    /// Maximum thinking tokens before the reasoning block is closed so the model
+    /// moves on to its answer (`None` = unlimited). See [`reasoning_budget_for`].
+    #[serde(default)]
+    pub reasoning_budget: Option<u32>,
 }
 
 impl Default for SamplingParams {
@@ -31,7 +35,29 @@ impl Default for SamplingParams {
             seed: 42,
             max_tokens: 512,
             stop_sequences: Vec::new(),
+            reasoning_budget: None,
         }
+    }
+}
+
+/// Thinking-token budget for a request. `HYPURA_REASONING_BUDGET` overrides
+/// (`0` = unlimited); otherwise the reasoning effort picks it (low 1024,
+/// medium 4096, high 16384, xhigh/max unlimited), defaulting to half of
+/// `max_tokens` so an answer always fits. Always leaves room for an answer.
+pub fn reasoning_budget_for(effort: Option<&str>, max_tokens: u32) -> Option<u32> {
+    let cap = |b: u32| b.min(max_tokens.saturating_sub(256)).max(64);
+    if let Some(v) = std::env::var("HYPURA_REASONING_BUDGET")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+    {
+        return (v > 0).then(|| cap(v));
+    }
+    match effort.map(|e| e.trim().to_ascii_lowercase()).as_deref() {
+        Some("low" | "minimal") => Some(cap(1024)),
+        Some("medium") => Some(cap(4096)),
+        Some("high") => Some(cap(16384)),
+        Some("xhigh" | "max" | "unlimited") => None,
+        _ => Some(cap(max_tokens / 2)),
     }
 }
 

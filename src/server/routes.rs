@@ -711,9 +711,19 @@ async fn v1_chat_completions_handler(
     };
     let no_think_flag = req.is_thinking_disabled()
         || matches!(
-            profile_effort.map(|e| e.to_ascii_lowercase()).as_deref(),
+            profile_effort
+                .as_deref()
+                .map(str::to_ascii_lowercase)
+                .as_deref(),
             Some("off" | "none" | "disabled" | "0")
         );
+    // Bound the model's thinking so long agent turns still produce an answer.
+    sampling.reasoning_budget = crate::compute::ffi::reasoning_budget_for(
+        req.reasoning_effort
+            .as_deref()
+            .or(profile_effort.as_deref()),
+        sampling.max_tokens,
+    );
     let mut internal_messages = Vec::with_capacity(req.messages.len());
     for m in req.messages {
         let converted_calls = m.tool_calls.map(|tcs| {

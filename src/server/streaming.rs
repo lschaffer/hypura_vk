@@ -171,6 +171,16 @@ fn partial_tag_suffix_len(s: &str, tag: &str) -> usize {
     0
 }
 
+/// If `text` (generated so far) is inside an unclosed leading reasoning block,
+/// the tag that closes it (used to enforce a thinking budget).
+pub fn open_thought_close_tag(text: &str) -> Option<&'static str> {
+    let t = text.trim_start();
+    let &(open, close) = THOUGHT_PAIRS.iter().find(|(o, _)| t.starts_with(o))?;
+    find_thought_close(open, close, &t[open.len()..])
+        .is_none()
+        .then_some(close)
+}
+
 /// Split a complete (non-streamed) response into leading reasoning and the rest.
 /// An unclosed reasoning block (output limit hit while thinking) is all reasoning.
 pub fn split_reasoning(raw: &str) -> (Option<String>, String) {
@@ -1341,6 +1351,35 @@ mod tests {
         // The end-of-turn marker never reaches content.
         assert_eq!(f.push("<|eot|>"), None);
         assert_eq!(f.finish(), None);
+    }
+
+    #[test]
+    fn test_open_thought_close_tag() {
+        assert_eq!(
+            open_thought_close_tag("<think>\nstill thinking"),
+            Some("</think>")
+        );
+        assert_eq!(
+            open_thought_close_tag("<think>\ndone</think>\nAnswer"),
+            None
+        );
+        assert_eq!(
+            open_thought_close_tag(" to=self<|message|>plan"),
+            Some("<|eom|>")
+        );
+        assert_eq!(open_thought_close_tag("Plain answer"), None);
+    }
+
+    #[test]
+    fn test_reasoning_budget_for() {
+        use crate::compute::ffi::reasoning_budget_for;
+        if std::env::var("HYPURA_REASONING_BUDGET").is_ok() {
+            return; // explicit override in the environment
+        }
+        assert_eq!(reasoning_budget_for(None, 8092), Some(4046));
+        assert_eq!(reasoning_budget_for(Some("low"), 8092), Some(1024));
+        assert_eq!(reasoning_budget_for(Some("high"), 8092), Some(8092 - 256));
+        assert_eq!(reasoning_budget_for(Some("xhigh"), 8092), None);
     }
 
     #[test]

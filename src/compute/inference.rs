@@ -1369,6 +1369,9 @@ pub fn generate_from_loaded(
     let mut n_generated: u32 = 0;
     let gen_start = Instant::now();
     let mut decode_err: Option<anyhow::Error> = None;
+    // Tokens spent inside the leading reasoning block (thinking budget).
+    let mut thinking_tokens: u32 = 0;
+    let mut budget_closed = false;
 
     {
         let session = loaded.cached_session.as_mut().unwrap();
@@ -1454,6 +1457,46 @@ pub fn generate_from_loaded(
                 break;
             }
             session.tokens.push(token_id);
+
+            // Thinking budget: once the model has thought for `reasoning_budget`
+            // tokens, close its reasoning block itself so the remaining tokens go
+            // to the answer (otherwise long agent turns can spend all of
+            // max_tokens thinking and return no content).
+            if let (Some(budget), false) = (sampling.reasoning_budget, budget_closed) {
+                if let Some(close_tag) =
+                    crate::server::streaming::open_thought_close_tag(&generated_text)
+                {
+                    thinking_tokens += 1;
+                    if thinking_tokens >= budget {
+                        budget_closed = true;
+                        let inject = if close_tag.starts_with("</") {
+                            format!("\n{close_tag}\n\n")
+                        } else {
+                            close_tag.to_string()
+                        };
+                        tracing::info!(
+                            "Reasoning budget of {budget} tokens reached; closing the thinking block ({close_tag:?})"
+                        );
+                        let close_tokens = loaded.model.tokenize(&inject, false, true);
+                        if let Err(e) = session.ctx.decode(&close_tokens) {
+                            decode_err = Some(e);
+                            break;
+                        }
+                        session.tokens.extend_from_slice(&close_tokens);
+                        generated_text.push_str(&inject);
+                        let _ = token_tx.send(GeneratedToken {
+                            text: inject,
+                            token_id: close_tokens.last().copied().unwrap_or(0),
+                            tok_per_sec,
+                            is_eog: false,
+                        });
+                    }
+                } else if generated_text.trim_start().len() > 48 {
+                    // Thinking ended, or never started (past the longest open tag,
+                    // e.g. `<|start|>assistant to=self<|message|>`).
+                    budget_closed = true;
+                }
+            }
         }
     }
 
