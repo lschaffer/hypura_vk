@@ -66,9 +66,19 @@ pub fn push_text(text: &str) {
 /// Lines with sequence number >= `since` (at most `limit`, oldest first), and the
 /// sequence number to ask for next.
 pub fn since(since: u64, limit: usize) -> (Vec<(u64, String)>, u64) {
+    let (lines, next, _) = since_or_reset(since, limit);
+    (lines, next)
+}
+
+/// Like [`since`], but if `since` is beyond this process's log (the client kept
+/// a position from before a server restart, where numbering started at 0 again)
+/// it returns the buffer from the start and `reset = true`.
+pub fn since_or_reset(since: u64, limit: usize) -> (Vec<(u64, String)>, u64, bool) {
     let Ok(buf) = buffer().lock() else {
-        return (Vec::new(), since);
+        return (Vec::new(), since, false);
     };
+    let reset = since > buf.next_seq;
+    let since = if reset { 0 } else { since };
     let lines: Vec<(u64, String)> = buf
         .lines
         .iter()
@@ -77,7 +87,7 @@ pub fn since(since: u64, limit: usize) -> (Vec<(u64, String)>, u64) {
         .cloned()
         .collect();
     let next = lines.last().map_or(buf.next_seq.max(since), |(s, _)| s + 1);
-    (lines, next)
+    (lines, next, reset)
 }
 
 /// Sequence number the next pushed line will get.
@@ -216,5 +226,18 @@ mod tests {
             Some((2048 * mib, 768 * mib, 1024 * mib))
         );
         assert_eq!(model_buffer_tiers_since(next_seq()), None);
+    }
+
+    #[test]
+    fn position_from_before_a_restart_resets() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        push_text("logbuf-reset-test\n");
+        // A client still holding a position from a previous server process.
+        let (lines, next, reset) = since_or_reset(next_seq() + 10_000, 100);
+        assert!(reset);
+        assert!(lines.iter().any(|(_, l)| l == "logbuf-reset-test"));
+        assert_eq!(next, next_seq());
+        // A current position is not a reset.
+        assert!(!since_or_reset(next_seq(), 100).2);
     }
 }

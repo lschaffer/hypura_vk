@@ -389,6 +389,11 @@ async function pollLog() {
   logBusy = true;
   try {
     const r = await api(`/api/hypura/logs?since=${logNext}`);
+    if (r.reset) {
+      // The server restarted (log numbering starts over): show its log from the start.
+      logLines = ["--- server restarted ---"];
+      renderLog();
+    }
     logNext = r.next;
     if (r.lines.length) {
       logLines.push(...r.lines);

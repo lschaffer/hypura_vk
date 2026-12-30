@@ -1211,9 +1211,11 @@ fn default_log_limit() -> usize {
 /// `GET /api/hypura/logs?since=N` — buffered log lines from sequence `N` on;
 /// poll again with the returned `next`.
 async fn hypura_logs_handler(Query(q): Query<LogsQuery>) -> Json<serde_json::Value> {
-    let (lines, next) = logbuf::since(q.since, q.limit.min(5000));
+    // `reset`: the client's position predates a server restart; these lines
+    // start over from the beginning of this process's log.
+    let (lines, next, reset) = logbuf::since_or_reset(q.since, q.limit.min(5000));
     let lines: Vec<String> = lines.into_iter().map(|(_, l)| l).collect();
-    Json(serde_json::json!({ "next": next, "lines": lines }))
+    Json(serde_json::json!({ "next": next, "lines": lines, "reset": reset }))
 }
 
 /// `DELETE /api/hypura/logs` — clear the in-memory log buffer.
