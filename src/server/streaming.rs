@@ -129,12 +129,85 @@ enum StreamFilterState {
     SuppressToolCall,
 }
 
+/// Leading reasoning blocks as (open tag, close tag). Includes Harmony-style
+/// private channels (`to=self<|message|>...<|eom|>`, used by muse-glimmer).
+const THOUGHT_PAIRS: &[(&str, &str)] = &[
+    ("<|start|>assistant to=self<|message|>", "<|eom|>"),
+    ("to=self<|message|>", "<|eom|>"),
+    ("<|start|>assistant to=commentary<|message|>", "<|eom|>"),
+    ("to=commentary<|message|>", "<|eom|>"),
+    ("<|channel>thought", "<channel|>"),
+    ("<|channel|>thought", "<|end|>"),
+    ("<|channel|>analysis", "<|end|>"),
+    ("<|thought>", "<thought|>"),
+    ("<|content_thinking|>", "<|end_message|>"),
+    ("<thought>", "</thought>"),
+    ("<think>", "</think>"),
+    ("[THINK]", "[/THINK]"),
+];
+
+/// Find the end of a reasoning block in `after_open`: `(body_end, block_end)`.
+fn find_thought_close(open_tag: &str, close_tag: &str, after_open: &str) -> Option<(usize, usize)> {
+    let alt = match open_tag {
+        "<|channel|>thought" => Some("<channel|>"),
+        "<|thought>" => Some("</thought|>"),
+        _ => None,
+    };
+    after_open
+        .find(close_tag)
+        .map(|i| (i, i + close_tag.len()))
+        .or_else(|| alt.and_then(|a| after_open.find(a).map(|i| (i, i + a.len()))))
+}
+
+/// Length of the longest suffix of `s` that could be the start of `tag`.
+fn partial_tag_suffix_len(s: &str, tag: &str) -> usize {
+    let start_from = s.len().saturating_sub(tag.len());
+    for (offset, _) in s[start_from..].char_indices() {
+        let suffix = &s[start_from + offset..];
+        if tag.starts_with(suffix) {
+            return suffix.len();
+        }
+    }
+    0
+}
+
+/// Split a complete (non-streamed) response into leading reasoning and the rest.
+/// An unclosed reasoning block (output limit hit while thinking) is all reasoning.
+pub fn split_reasoning(raw: &str) -> (Option<String>, String) {
+    let mut rest = raw.trim_start();
+    let mut reasoning = String::new();
+    while let Some(&(open, close)) = THOUGHT_PAIRS.iter().find(|(o, _)| rest.starts_with(o)) {
+        let after_open = &rest[open.len()..];
+        match find_thought_close(open, close, after_open) {
+            Some((body_end, block_end)) => {
+                reasoning.push_str(&after_open[..body_end]);
+                rest = after_open[block_end..].trim_start();
+            }
+            None => {
+                reasoning.push_str(after_open);
+                rest = "";
+            }
+        }
+    }
+    let reasoning = reasoning.trim();
+    (
+        (!reasoning.is_empty()).then(|| reasoning.to_string()),
+        rest.to_string(),
+    )
+}
+
 /// Stateful token-stream filter shared by `/api/chat` and `/v1/chat/completions`
 /// so reasoning blocks, raw tool-call XML/JSON/tags, and turn-end control tokens
-/// never leak into user-visible `content` deltas.
+/// never leak into user-visible `content` deltas. Reasoning text is collected
+/// separately (see [`ChatStreamFilter::take_reasoning`]) so the OpenAI stream can
+/// send it as `reasoning_content`.
 struct ChatStreamFilter {
     state: StreamFilterState,
     buffer: String,
+    /// Reasoning text not yet handed out by `take_reasoning`.
+    reasoning_out: String,
+    /// Bytes of the currently open reasoning block already queued.
+    reasoning_sent: usize,
 }
 
 impl ChatStreamFilter {
@@ -142,7 +215,30 @@ impl ChatStreamFilter {
         Self {
             state: StreamFilterState::Prefix,
             buffer: String::new(),
+            reasoning_out: String::new(),
+            reasoning_sent: 0,
         }
+    }
+
+    /// Queue the not-yet-sent part of the open reasoning block's `body` (which
+    /// only grows between calls, so `reasoning_sent` stays a char boundary).
+    fn queue_reasoning(&mut self, body: &str) {
+        if body.len() > self.reasoning_sent {
+            let new_text = &body[self.reasoning_sent..];
+            // Drop the newline that usually follows the open tag.
+            let new_text = if self.reasoning_sent == 0 {
+                new_text.trim_start()
+            } else {
+                new_text
+            };
+            self.reasoning_out.push_str(new_text);
+            self.reasoning_sent = body.len();
+        }
+    }
+
+    /// Reasoning text produced since the last call, if any.
+    fn take_reasoning(&mut self) -> Option<String> {
+        (!self.reasoning_out.is_empty()).then(|| std::mem::take(&mut self.reasoning_out))
     }
 
     fn strip_control_suffixes(mut s: String) -> String {
@@ -276,58 +372,43 @@ impl ChatStreamFilter {
             StreamFilterState::Prefix => {
                 self.buffer.push_str(piece);
 
-                // 1. Strip any completed leading thought blocks; hold back while inside an unclosed thought block.
-                let thought_pairs = [
-                    ("<|channel>thought", "<channel|>"),
-                    ("<|channel|>thought", "<|end|>"),
-                    ("<|channel|>analysis", "<|end|>"),
-                    ("<|thought>", "<thought|>"),
-                    ("<|content_thinking|>", "<|end_message|>"),
-                    ("<thought>", "</thought>"),
-                    ("<think>", "</think>"),
-                    ("[THINK]", "[/THINK]"),
-                ];
-
+                // 1. Strip leading reasoning blocks into `reasoning_out`; while a block is
+                //    still open, queue its text so far (minus a possibly partial close tag).
                 loop {
                     let trimmed = self.buffer.trim_start();
                     if trimmed.is_empty() {
                         return None;
                     }
-                    let mut stripped_one = false;
-                    for (open_tag, close_tag) in thought_pairs {
-                        if let Some(after_open) = trimmed.strip_prefix(open_tag) {
-                            let close_match = after_open
-                                .find(close_tag)
-                                .map(|i| i + close_tag.len())
-                                .or_else(|| {
-                                    if open_tag == "<|channel|>thought" {
-                                        after_open
-                                            .find("<channel|>")
-                                            .map(|i| i + "<channel|>".len())
-                                    } else if open_tag == "<|thought>" {
-                                        after_open
-                                            .find("</thought|>")
-                                            .map(|i| i + "</thought|>".len())
-                                    } else {
-                                        None
-                                    }
-                                });
-
-                            {
-                                let end_rel = close_match?;
-                                self.buffer = after_open[end_rel..].trim_start().to_string();
-                                stripped_one = true;
-                                break;
-                            }
-                        }
-                    }
-                    if !stripped_one {
+                    let Some(&(open_tag, close_tag)) =
+                        THOUGHT_PAIRS.iter().find(|(o, _)| trimmed.starts_with(o))
+                    else {
                         break;
+                    };
+                    let after_open = &trimmed[open_tag.len()..];
+                    match find_thought_close(open_tag, close_tag, after_open) {
+                        Some((body_end, block_end)) => {
+                            let body = after_open[..body_end].to_string();
+                            let rest = after_open[block_end..].trim_start().to_string();
+                            self.queue_reasoning(&body);
+                            self.reasoning_sent = 0;
+                            self.buffer = rest;
+                        }
+                        None => {
+                            let hold = partial_tag_suffix_len(after_open, close_tag);
+                            let body = after_open[..after_open.len() - hold].to_string();
+                            self.queue_reasoning(&body);
+                            return None;
+                        }
                     }
                 }
 
                 let trimmed = self.buffer.trim_start();
                 if trimmed.is_empty() {
+                    return None;
+                }
+                // Hold back while the buffer could still become a reasoning open tag
+                // (e.g. `to=self` before `<|message|>` arrives would look like a tool call).
+                if THOUGHT_PAIRS.iter().any(|(o, _)| o.starts_with(trimmed)) {
                     return None;
                 }
 
@@ -429,6 +510,20 @@ impl ChatStreamFilter {
                 if self.buffer.is_empty() {
                     return None;
                 }
+                // Generation stopped inside a reasoning block (e.g. max_tokens):
+                // the rest is reasoning, not answer content.
+                if self.state == StreamFilterState::Prefix {
+                    let trimmed = self.buffer.trim_start();
+                    if let Some(&(open_tag, _)) =
+                        THOUGHT_PAIRS.iter().find(|(o, _)| trimmed.starts_with(o))
+                    {
+                        let body = trimmed[open_tag.len()..].to_string();
+                        self.queue_reasoning(&body);
+                        self.reasoning_sent = 0;
+                        self.buffer.clear();
+                        return None;
+                    }
+                }
                 let rem = Self::strip_control_suffixes(std::mem::take(&mut self.buffer));
                 if rem.trim().is_empty() {
                     None
@@ -477,7 +572,10 @@ pub fn ndjson_chat_stream(
 
             full_response.push_str(&token.text);
 
-            if let Some(visible) = filter.push(&token.text) {
+            let visible = filter.push(&token.text);
+            // The Ollama NDJSON chat format has no reasoning field; keep it hidden.
+            let _ = filter.take_reasoning();
+            if let Some(visible) = visible {
                 let chunk = make_chat_chunk(&model_name, visible, false);
                 if tx.send(Ok(chunk)).await.is_err() {
                     return;
@@ -574,6 +672,18 @@ fn stream_prefill_reasoning_enabled() -> bool {
     }
 }
 
+/// Whether the model's thinking (`<think>...</think>` etc.) is streamed as
+/// `delta.reasoning_content` (`HYPURA_STREAM_REASONING=0` hides it, as upstream does).
+fn stream_thinking_enabled() -> bool {
+    match std::env::var("HYPURA_STREAM_REASONING") {
+        Ok(v) => !matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "off" | "no"
+        ),
+        Err(_) => true,
+    }
+}
+
 fn format_eta(secs: f64) -> String {
     let total = secs.round().max(0.0) as u64;
     if total >= 60 {
@@ -620,6 +730,7 @@ pub fn sse_openai_chat_stream(
 ) -> Body {
     let (tx, rx) = mpsc::channel::<Result<String, std::io::Error>>(64);
     let emit_reasoning = stream_prefill_reasoning_enabled();
+    let emit_thinking = stream_thinking_enabled();
 
     tokio::spawn(async move {
         let mut full_response = String::new();
@@ -708,7 +819,23 @@ pub fn sse_openai_chat_stream(
 
             full_response.push_str(&token.text);
 
-            if let Some(visible) = filter.push(&token.text) {
+            let visible = filter.push(&token.text);
+            if let Some(reasoning) = filter.take_reasoning().filter(|_| emit_thinking) {
+                let chunk = make_openai_chat_chunk_ext(
+                    &chat_id,
+                    &model_name,
+                    created,
+                    None,
+                    Some(reasoning),
+                    None,
+                    None,
+                    None,
+                );
+                if tx.send(Ok(chunk)).await.is_err() {
+                    return;
+                }
+            }
+            if let Some(visible) = visible {
                 let chunk = make_openai_chat_chunk(
                     &chat_id,
                     &model_name,
@@ -727,7 +854,21 @@ pub fn sse_openai_chat_stream(
         let (_cleaned_content, tool_calls) = crate::server::chat::parse_tool_calls(&full_response);
 
         if tool_calls.is_none() {
-            if let Some(rem) = filter.finish() {
+            let rem = filter.finish();
+            if let Some(reasoning) = filter.take_reasoning().filter(|_| emit_thinking) {
+                let chunk = make_openai_chat_chunk_ext(
+                    &chat_id,
+                    &model_name,
+                    created,
+                    None,
+                    Some(reasoning),
+                    None,
+                    None,
+                    None,
+                );
+                let _ = tx.send(Ok(chunk)).await;
+            }
+            if let Some(rem) = rem {
                 let chunk =
                     make_openai_chat_chunk(&chat_id, &model_name, created, Some(rem), None, None);
                 let _ = tx.send(Ok(chunk)).await;
@@ -1128,5 +1269,106 @@ mod tests {
         assert_eq!(f2.push("[/THINK][TOOL_"), None);
         assert_eq!(f2.push("CALLS]ls[ARGS]{}"), None);
         assert_eq!(f2.finish(), None);
+        assert_eq!(f2.take_reasoning().as_deref(), Some("reasoning"));
+    }
+
+    #[test]
+    fn test_chat_stream_filter_streams_thinking_as_reasoning() {
+        let mut f = ChatStreamFilter::new();
+        assert_eq!(f.push("<think>\nThe user"), None);
+        assert_eq!(f.take_reasoning().as_deref(), Some("The user"));
+        // A partial close tag is held back until it resolves.
+        assert_eq!(f.push(" asks.</thi"), None);
+        assert_eq!(f.take_reasoning().as_deref(), Some(" asks."));
+        assert_eq!(
+            f.push("nk>\n\nParis is the capital."),
+            Some("Paris is the capital.".into())
+        );
+        assert_eq!(f.take_reasoning(), None);
+    }
+
+    #[test]
+    fn test_chat_stream_filter_unclosed_thinking_is_not_content() {
+        // max_tokens hit mid-thought: nothing may leak into content.
+        let mut f = ChatStreamFilter::new();
+        assert_eq!(f.push("<think>\nThinking Process:\n1. Analyze"), None);
+        assert_eq!(f.finish(), None);
+        assert_eq!(
+            f.take_reasoning().as_deref(),
+            Some("Thinking Process:\n1. Analyze")
+        );
+    }
+
+    #[test]
+    fn test_chat_stream_filter_harmony_private_channel() {
+        // muse-glimmer: `to=self<|message|>...<|eom|>` reasoning, then the answer.
+        let mut f = ChatStreamFilter::new();
+        assert_eq!(f.push("to=self"), None);
+        assert_eq!(f.push("<|message|>We need to answer."), None);
+        assert_eq!(f.take_reasoning().as_deref(), Some("We need to answer."));
+        assert_eq!(f.push("<|eom|><|start|>assistant to=user<|message|>"), None);
+        assert_eq!(
+            f.push("A GPU is a processor."),
+            Some("A GPU is a processor.".into())
+        );
+    }
+
+    #[test]
+    fn test_split_reasoning() {
+        assert_eq!(
+            split_reasoning("<think>\nplan\n</think>\n\nAnswer"),
+            (Some("plan".into()), "Answer".into())
+        );
+        assert_eq!(
+            split_reasoning("<think>\nThinking Process: unfinished"),
+            (Some("Thinking Process: unfinished".into()), String::new())
+        );
+        assert_eq!(
+            split_reasoning("Plain answer"),
+            (None, "Plain answer".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn test_sse_openai_streams_thinking_as_reasoning_content() {
+        let (token_tx, token_rx) = mpsc::unbounded_channel();
+        let (result_tx, result_rx) = oneshot::channel::<GenerationResult>();
+        let body = sse_openai_chat_stream(
+            "qwen4".into(),
+            token_rx,
+            None,
+            result_rx,
+            "chatcmpl-think".into(),
+            1700000000,
+        );
+        for tok in [
+            "<think>\n",
+            "Let me think.",
+            "</think>\n\n",
+            "Final answer.",
+        ] {
+            token_tx
+                .send(GeneratedToken {
+                    text: tok.into(),
+                    token_id: 1,
+                    tok_per_sec: 40.0,
+                    is_eog: false,
+                })
+                .unwrap();
+        }
+        drop(token_tx);
+        drop(result_tx);
+
+        let bytes = axum::body::to_bytes(body, 64 * 1024).await.unwrap();
+        let sse = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(
+            sse.contains("\"reasoning_content\":\"Let me think.\""),
+            "{sse}"
+        );
+        assert!(sse.contains("\"content\":\"Final answer.\""), "{sse}");
+        assert!(
+            !sse.contains("<think>") && !sse.contains("</think>"),
+            "{sse}"
+        );
     }
 }

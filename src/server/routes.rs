@@ -832,7 +832,10 @@ async fn v1_chat_completions_handler(
             full_response.push_str(&token.text);
         }
         let result = result_rx.await.ok();
-        let (content, tool_calls) = crate::server::chat::parse_tool_calls(&full_response);
+        // Thinking goes to `reasoning_content`; an unclosed block (max_tokens hit
+        // mid-thought) must not end up as answer content.
+        let (reasoning, answer) = streaming::split_reasoning(&full_response);
+        let (content, tool_calls) = crate::server::chat::parse_tool_calls(&answer);
 
         let openai_tool_calls: Option<Vec<OpenAIToolCall>> = tool_calls.map(|tcs| {
             tcs.into_iter()
@@ -872,6 +875,7 @@ async fn v1_chat_completions_handler(
                 message: OpenAIChatMessage {
                     role: "assistant".into(),
                     content: message_content,
+                    reasoning_content: reasoning,
                     name: None,
                     tool_calls: openai_tool_calls,
                     tool_call_id: None,
