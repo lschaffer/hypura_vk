@@ -52,3 +52,7 @@ docs/client_log.txt
 # Tray app build output
 ui/**/bin/
 ui/**/obj/
+
+# Windows release signing key (never commit)
+packaging/windows/certs/
+*.pfx

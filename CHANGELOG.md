@@ -74,6 +74,11 @@ generation and **~2,800–3,200 tok/s** prefill, driving the CumulusAI agent app
   Dashboard** (tray menu + dashboard button), with a hint when the port is one
   browsers block. Default port **6000 → 8700** for new installs (browsers
   refuse 6000; 8600 is left to `pod_tunnel.ps1`); saved settings keep their port.
+- **Windows release packaging:** `packaging/windows/build_windows_release.ps1`
+  builds a signed MSIX (tray app + `hypura.exe`, self-contained .NET,
+  app-local VC++ runtime, Start-menu entry, `hypura` execution alias), the
+  self-signed `.cer`, `Install-Hypura.ps1` and a portable zip for GitHub
+  Releases.
 - **Pod tooling:** `scripts/start_hypura.sh` (start/stop/status/log on a pod)
   and `scripts/pod_tunnel.ps1` (SSH tunnel on port 8600 with auto-reconnect —
   Chrome blocks port 6000).

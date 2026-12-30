@@ -15,6 +15,36 @@ that exceed physical memory to run without crashing the system.
 
 Run a 31 GB Mixtral 8x7B on a 32 GB machine at 2.2 tok/s. A 40 GB Llama 70B at 0.3 tok/s. Vanilla llama.cpp crashes on both.
 
+> **[⬇ Download for Windows (x64) — MSIX installer or portable zip](https://github.com/lschaffer/hypura_vk/releases/latest)** &nbsp;|&nbsp; macOS: **[`lschaffer/hypura`](https://github.com/lschaffer/hypura/releases/latest)** &nbsp;|&nbsp; Linux: [build from source](#linux)
+
+## Download (Windows)
+
+Each [release](https://github.com/lschaffer/hypura_vk/releases/latest) contains:
+
+| File | What it is |
+|---|---|
+| `Hypura-<version>-Windows-x64.msix` | Installer: tray app + engine (`hypura.exe`), Start-menu entry, `hypura` command in every terminal |
+| `Hypura-<version>.cer` | Certificate the MSIX is signed with (self-signed) |
+| `Install-Hypura.ps1` | Trusts the certificate (one admin prompt) and installs the MSIX |
+| `Hypura-<version>-Windows-x64.zip` | Portable alternative: unzip anywhere and run `HypuraTray.exe` |
+
+**Install (MSIX):** download the `.msix`, `.cer` and `Install-Hypura.ps1` into one folder, then
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-Hypura.ps1
+```
+
+The MSIX is signed with a self-signed certificate, so Windows needs to trust
+it once (the script imports it into *Local Machine → Trusted People*). The zip
+needs no installation or certificate. Both include the .NET runtime and the
+Visual C++ runtime; you only need a GPU driver with Vulkan (current NVIDIA,
+AMD and Intel drivers). The tray starts the server on `http://127.0.0.1:8700`
+(OpenAI API at `/v1`, web dashboard at `/dashboard`).
+
+Building the release yourself: `.\packaging\windows\build_windows_release.ps1`
+(needs the Windows SDK, the .NET 10 SDK and the Rust/Vulkan toolchain from
+[Install → Windows](#windows)).
+
 ## Why does this matter?
 
 Consumer hardware (Windows desktops, Linux workstations) ships with fast NVMe
