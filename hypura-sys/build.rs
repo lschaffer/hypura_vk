@@ -220,8 +220,19 @@ fn main() {
 
     run_or_fail(&mut configure);
 
+    // A bare `--parallel` overrides CMAKE_BUILD_PARALLEL_LEVEL with ninja's default
+    // (CPUs + 2). In containers that is the host's CPU count: a 31 GB RunPod pod
+    // ran ~100 nvcc jobs and got OOM-killed. Pass an explicit count instead:
+    // CMAKE_BUILD_PARALLEL_LEVEL if set, else cargo's `-j` (NUM_JOBS), which
+    // already honours container CPU quotas.
+    println!("cargo:rerun-if-env-changed=CMAKE_BUILD_PARALLEL_LEVEL");
+    let jobs = env::var("CMAKE_BUILD_PARALLEL_LEVEL")
+        .ok()
+        .or_else(|| env::var("NUM_JOBS").ok())
+        .filter(|j| j.parse::<u32>().is_ok_and(|n| n > 0))
+        .unwrap_or_else(|| "4".into());
     let mut build = Command::new("cmake");
-    build.arg("--build").arg(&build_dir).arg("--parallel");
+    build.arg("--build").arg(&build_dir).arg("--parallel").arg(&jobs);
     run_or_fail(&mut build);
 
     let mut lib_dirs: Vec<PathBuf> = Vec::new();
