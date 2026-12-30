@@ -1157,17 +1157,29 @@ mod tests {
         let bytes = axum::body::to_bytes(body, 64 * 1024).await.unwrap();
         let sse_text = String::from_utf8(bytes.to_vec()).unwrap();
 
-        // Raw XML tags and thought blocks must never leak into streamed content deltas
+        // The thinking (which mentions `<function=` itself) is reasoning_content ...
+        assert!(
+            sse_text.contains(
+                "\"reasoning_content\":\"Should call <function=list_directory> on root\""
+            ),
+            "missing reasoning_content: {sse_text}"
+        );
+        // ... and raw XML tags / thought blocks never leak into the other chunks.
+        let non_reasoning: String = sse_text
+            .lines()
+            .filter(|l| !l.contains("\"reasoning_content\""))
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(
             !sse_text.contains("<think>"),
             "leaked <think> in SSE: {sse_text}"
         );
         assert!(
-            !sse_text.contains("<tool_call"),
+            !non_reasoning.contains("<tool_call"),
             "leaked <tool_call in SSE: {sse_text}"
         );
         assert!(
-            !sse_text.contains("<function="),
+            !non_reasoning.contains("<function="),
             "leaked <function= in SSE: {sse_text}"
         );
 
