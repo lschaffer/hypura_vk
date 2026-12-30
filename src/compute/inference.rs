@@ -1367,6 +1367,8 @@ pub fn generate_from_loaded(
         String::new()
     };
     let mut n_generated: u32 = 0;
+    // Emoji/CJK can span tokens; hold partial UTF-8 until complete.
+    let mut utf8 = crate::compute::ffi::Utf8Assembler::default();
     let gen_start = Instant::now();
     let mut decode_err: Option<anyhow::Error> = None;
     // Tokens spent inside the leading reasoning block (thinking budget).
@@ -1379,7 +1381,7 @@ pub fn generate_from_loaded(
             let token_id = sampler.sample(&mut session.ctx, -1);
             let is_eog = loaded.model.is_eog(token_id);
             let is_control = loaded.model.is_control(token_id);
-            let piece = loaded.model.token_to_piece(token_id);
+            let piece = utf8.push(&loaded.model.token_to_piece_bytes(token_id));
 
             n_generated += 1;
             generated_text.push_str(&piece);
@@ -1504,6 +1506,18 @@ pub fn generate_from_loaded(
         // Destroy poisoned LlamaContext so the next request gets a fresh GPU backend
         loaded.cached_session = None;
         return Err(e);
+    }
+
+    // Bytes of a character cut off by max_tokens / end of turn.
+    let tail = utf8.finish();
+    if !tail.is_empty() {
+        generated_text.push_str(&tail);
+        let _ = token_tx.send(GeneratedToken {
+            text: tail,
+            token_id: 0,
+            tok_per_sec: 0.0,
+            is_eog: false,
+        });
     }
 
     let perf = loaded.cached_session.as_ref().unwrap().ctx.perf();
@@ -1773,13 +1787,15 @@ pub fn generate_blocking(
         String::new()
     };
     let mut n_generated: u32 = 0;
+    // Emoji/CJK can span tokens; hold partial UTF-8 until complete.
+    let mut utf8 = crate::compute::ffi::Utf8Assembler::default();
     let gen_start = Instant::now();
 
     for _ in 0..config.sampling.max_tokens {
         let token_id = sampler.sample(&mut ctx, -1);
         let is_eog = model.is_eog(token_id);
         let is_control = model.is_control(token_id);
-        let piece = model.token_to_piece(token_id);
+        let piece = utf8.push(&model.token_to_piece_bytes(token_id));
 
         n_generated += 1;
         generated_text.push_str(&piece);
@@ -2274,13 +2290,15 @@ pub fn generate_with_nvme_scheduling(
     // Generation loop with active prefetch/release
     let mut generated_text = String::new();
     let mut n_generated: u32 = 0;
+    // Emoji/CJK can span tokens; hold partial UTF-8 until complete.
+    let mut utf8 = crate::compute::ffi::Utf8Assembler::default();
     let gen_start = Instant::now();
 
     for _ in 0..config.sampling.max_tokens {
         let token_id = sampler.sample(&mut ctx, -1);
         let is_eog = model.is_eog(token_id);
         let is_control = model.is_control(token_id);
-        let piece = model.token_to_piece(token_id);
+        let piece = utf8.push(&model.token_to_piece_bytes(token_id));
 
         n_generated += 1;
         generated_text.push_str(&piece);

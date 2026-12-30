@@ -17,6 +17,12 @@ pub struct SamplingParams {
     pub max_tokens: u32,
     #[serde(default)]
     pub stop_sequences: Vec<String>,
+    /// OpenAI-style additive penalties (0 = off), applied over the last
+    /// `repeat_last_n` tokens together with the multiplicative `repeat_penalty`.
+    #[serde(default)]
+    pub presence_penalty: f32,
+    #[serde(default)]
+    pub frequency_penalty: f32,
     /// Maximum thinking tokens before the reasoning block is closed so the model
     /// moves on to its answer (`None` = unlimited). See [`reasoning_budget_for`].
     #[serde(default)]
@@ -30,11 +36,15 @@ impl Default for SamplingParams {
             top_k: 40,
             top_p: 0.9,
             min_p: 0.05,
-            repeat_penalty: 1.1,
+            // Off, like llama.cpp and the Qwen/Gemma model cards: a repeat penalty
+            // damages structured output (tables, JSON, repeated numbers).
+            repeat_penalty: 1.0,
             repeat_last_n: 64,
             seed: 42,
             max_tokens: 512,
             stop_sequences: Vec::new(),
+            presence_penalty: 0.0,
+            frequency_penalty: 0.0,
             reasoning_budget: None,
         }
     }
@@ -58,6 +68,79 @@ pub fn reasoning_budget_for(effort: Option<&str>, max_tokens: u32) -> Option<u32
         Some("high") => Some(cap(16384)),
         Some("xhigh" | "max" | "unlimited") => None,
         _ => Some(cap(max_tokens / 2)),
+    }
+}
+
+/// Reassembles token pieces into valid UTF-8. A character such as an emoji can
+/// be split across 2-4 tokens; decoding each piece on its own turns the parts
+/// into U+FFFD (`�`). Incomplete trailing bytes are held until the next piece.
+#[derive(Debug, Default)]
+pub struct Utf8Assembler {
+    pending: Vec<u8>,
+}
+
+impl Utf8Assembler {
+    /// Add a token's bytes; returns the text that is now complete (may be empty).
+    pub fn push(&mut self, bytes: &[u8]) -> String {
+        self.pending.extend_from_slice(bytes);
+        match std::str::from_utf8(&self.pending) {
+            Ok(s) => {
+                let out = s.to_string();
+                self.pending.clear();
+                out
+            }
+            // Incomplete sequence at the end: emit the valid prefix, keep the rest
+            // (at most 3 bytes) for the next token.
+            Err(e) if e.error_len().is_none() && self.pending.len() - e.valid_up_to() < 4 => {
+                let valid = e.valid_up_to();
+                let out = String::from_utf8_lossy(&self.pending[..valid]).to_string();
+                self.pending.drain(..valid);
+                out
+            }
+            // Genuinely invalid bytes: nothing will complete them.
+            Err(_) => {
+                let out = String::from_utf8_lossy(&self.pending).to_string();
+                self.pending.clear();
+                out
+            }
+        }
+    }
+
+    /// Whatever is left at the end of generation (lossy).
+    pub fn finish(&mut self) -> String {
+        let out = String::from_utf8_lossy(&self.pending).to_string();
+        self.pending.clear();
+        out
+    }
+}
+
+#[cfg(test)]
+mod utf8_tests {
+    use super::Utf8Assembler;
+
+    #[test]
+    fn joins_emoji_split_across_tokens() {
+        let snow = "2,5 ❄️ Minimum".as_bytes();
+        // Split inside the 3-byte ❄ and again inside the variation selector.
+        let (a, rest) = snow.split_at(5);
+        let (b, c) = rest.split_at(4);
+        let mut u = Utf8Assembler::default();
+        let mut out = String::new();
+        for piece in [a, b, c] {
+            out.push_str(&u.push(piece));
+        }
+        out.push_str(&u.finish());
+        assert_eq!(out, "2,5 ❄️ Minimum");
+        assert!(!out.contains('\u{FFFD}'));
+    }
+
+    #[test]
+    fn holds_back_only_incomplete_tail() {
+        let mut u = Utf8Assembler::default();
+        let bytes = "ab🥶".as_bytes();
+        assert_eq!(u.push(&bytes[..3]), "ab"); // 'a', 'b', first byte of the emoji
+        assert_eq!(u.push(&bytes[3..]), "🥶");
+        assert_eq!(u.push(&[0xff]), "\u{FFFD}"); // invalid byte is not held forever
     }
 }
 
@@ -257,8 +340,15 @@ impl LlamaModel {
         tokens
     }
 
-    /// Convert a token ID to its text piece.
+    /// Convert a token ID to its text piece. Multi-byte characters (emoji, CJK)
+    /// can be split across tokens, so a single piece may be invalid UTF-8; when
+    /// streaming, use [`Self::token_to_piece_bytes`] with a [`Utf8Assembler`].
     pub fn token_to_piece(&self, token: i32) -> String {
+        String::from_utf8_lossy(&self.token_to_piece_bytes(token)).to_string()
+    }
+
+    /// Raw bytes of a token's text piece (may end mid-character).
+    pub fn token_to_piece_bytes(&self, token: i32) -> Vec<u8> {
         let mut buf = vec![0u8; 128];
         let n = unsafe {
             hypura_sys::llama_token_to_piece(
@@ -287,7 +377,7 @@ impl LlamaModel {
         } else {
             buf.truncate(n as usize);
         }
-        String::from_utf8_lossy(&buf).to_string()
+        buf
     }
 
     /// Apply a chat template to a series of `(role, content)` message tuples using llama.cpp's
@@ -713,15 +803,21 @@ impl LlamaSampler {
         let ptr = unsafe { hypura_sys::llama_sampler_chain_init(chain_params) };
 
         unsafe {
-            if params.repeat_penalty > 1.0 {
+            // llama.cpp requires penalty_repeat > 0 (1.0 = off).
+            let repeat = if params.repeat_penalty > 0.0 {
+                params.repeat_penalty
+            } else {
+                1.0
+            };
+            if repeat != 1.0 || params.frequency_penalty != 0.0 || params.presence_penalty != 0.0 {
                 hypura_sys::llama_sampler_chain_add(
                     ptr,
                     hypura_sys::llama_sampler_init_penalties(
-                        320_000,
+                        320_000, // upper bound for n_vocab (largest vocabs ~262k)
                         params.repeat_last_n,
-                        params.repeat_penalty,
-                        0.0,
-                        0.0,
+                        repeat,
+                        params.frequency_penalty,
+                        params.presence_penalty,
                     ),
                 );
             }
