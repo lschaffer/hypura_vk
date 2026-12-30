@@ -80,6 +80,52 @@ pub fn since(since: u64, limit: usize) -> (Vec<(u64, String)>, u64) {
     (lines, next)
 }
 
+/// Sequence number the next pushed line will get.
+pub fn next_seq() -> u64 {
+    buffer().lock().map_or(0, |b| b.next_seq)
+}
+
+/// Bytes per tier `(gpu, ram, nvme)` from llama.cpp's
+/// `load_tensors: <buffer> model buffer size = X MiB` lines logged since `since`.
+/// This is where llama.cpp actually put the weights (input embeddings, for
+/// example, always stay in host memory whatever the plan says). `None` if no
+/// such lines were captured (llama.cpp log not forwarded).
+pub fn model_buffer_tiers_since(since: u64) -> Option<(u64, u64, u64)> {
+    let (lines, _) = self::since(since, usize::MAX);
+    let mut tiers = (0u64, 0u64, 0u64);
+    let mut found = false;
+    for (_, line) in lines {
+        let Some(rest) = line.split("load_tensors:").nth(1) else {
+            continue;
+        };
+        let Some((name, size)) = rest.split_once("model buffer size =") else {
+            continue;
+        };
+        let name = name.trim();
+        let Some(mib) = size
+            .trim()
+            .strip_suffix("MiB")
+            .and_then(|v| v.trim().parse::<f64>().ok())
+        else {
+            continue;
+        };
+        let bytes = (mib * 1024.0 * 1024.0) as u64;
+        found = true;
+        if name.contains("NVMe") {
+            tiers.2 += bytes;
+        } else if !name.contains("Host")
+            && ["CUDA", "Vulkan", "Metal", "ROCm", "HIP", "SYCL", "OpenCL"]
+                .iter()
+                .any(|g| name.starts_with(g))
+        {
+            tiers.0 += bytes;
+        } else {
+            tiers.1 += bytes;
+        }
+    }
+    found.then_some(tiers)
+}
+
 /// Drop all buffered lines (sequence numbers keep increasing).
 pub fn clear() {
     if let Ok(mut buf) = buffer().lock() {
@@ -126,18 +172,49 @@ pub fn install_llama_log_forwarding() {
 mod tests {
     use super::*;
 
+    /// The buffer is global and keeps partial lines; run these tests one at a time.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
     #[test]
     fn buffers_lines_strips_ansi_and_joins_partials() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         // The buffer is global; start reading from its current end.
-        let start = since(0, usize::MAX).1;
-        push_text("\x1b[32m INFO\x1b[0m first line\nsecond ");
-        push_text("half\r\nthird");
-        let (lines, next) = since(start, 100);
-        let texts: Vec<&str> = lines.iter().map(|(_, l)| l.as_str()).collect();
-        assert_eq!(texts, [" INFO first line", "second half"]);
-        assert_eq!(next, lines.last().unwrap().0 + 1);
+        let start = next_seq();
+        push_text("\x1b[32m INFO\x1b[0m logbuf-test first line\nlogbuf-test second ");
+        push_text("half\r\nlogbuf-test third");
+        // Other tests may push concurrently; look only at this test's lines.
+        let mine = |from: u64| -> Vec<String> {
+            since(from, usize::MAX)
+                .0
+                .into_iter()
+                .map(|(_, l)| l)
+                .filter(|l| l.contains("logbuf-test"))
+                .collect()
+        };
+        assert_eq!(
+            mine(start),
+            [" INFO logbuf-test first line", "logbuf-test second half"]
+        );
         push_text("\n");
-        let (more, _) = since(next, 100);
-        assert_eq!(more.last().unwrap().1, "third");
+        assert_eq!(mine(start).last().unwrap(), "logbuf-test third");
+    }
+
+    #[test]
+    fn sums_model_buffers_per_tier() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let start = next_seq();
+        push_text(
+            "load_tensors:   CPU_Mapped model buffer size =   512.00 MiB\n\
+             load_tensors:        CUDA0 model buffer size =  2048.00 MiB\n\
+             load_tensors:    CUDA_Host model buffer size =   256.00 MiB\n\
+             load_tensors:  Hypura_NVMe model buffer size =  1024.00 MiB\n\
+             llama_kv_cache:      CUDA0 KV buffer size =   180.00 MiB\n",
+        );
+        let mib = 1024 * 1024;
+        assert_eq!(
+            model_buffer_tiers_since(start),
+            Some((2048 * mib, 768 * mib, 1024 * mib))
+        );
+        assert_eq!(model_buffer_tiers_since(next_seq()), None);
     }
 }

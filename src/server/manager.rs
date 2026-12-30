@@ -250,7 +250,16 @@ impl ModelManager {
             ..InferenceConfig::default()
         };
 
+        let log_mark = crate::telemetry::logbuf::next_seq();
         let loaded = load_model(&model_entry.path, &config, n_gpu_layers, &plan, &gguf)?;
+        // Report where llama.cpp actually put the weights (e.g. Qwen 4's per-layer
+        // embedding tables stay in host memory even when the plan says GPU).
+        if let Some((gpu, ram, nvme)) = crate::telemetry::logbuf::model_buffer_tiers_since(log_mark)
+        {
+            gpu_bytes = gpu;
+            ram_bytes = ram;
+            nvme_bytes = nvme;
+        }
         let gguf_info = model_entry.to_gguf_info();
         let loaded_arc = Arc::new(std::sync::Mutex::new(loaded));
 
