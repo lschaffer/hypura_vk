@@ -178,6 +178,8 @@ fn main() -> anyhow::Result<()> {
             tracing_subscriber::EnvFilter::try_from_env("HYPURA_LOG")
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
+        // stdout + the in-memory buffer behind the web dashboard's live log
+        .with_writer(|| hypura::telemetry::logbuf::TeeWriter)
         .init();
 
     let cli = Cli::parse();

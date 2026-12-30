@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hypura</title>
+<style>
+  :root {
+    --bg: #15171c; --panel: #1d2027; --border: #2c303a; --text: #e3e6ec; --muted: #8b919d;
+    --accent: #4f8cff; --gpu: #2ea043; --ram: #1f77b4; --nvme: #e09f1f; --err: #e5534b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  #conn { color: var(--muted); font-size: 13px; }
+  #conn.up::before { content: "● "; color: var(--gpu); }
+  #conn.down::before { content: "● "; color: var(--err); }
+  nav { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--border); }
+  nav button { background: none; border: none; color: var(--muted); padding: 10px 14px; font: inherit; cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button.active { color: var(--text); border-bottom-color: var(--accent); }
+  main { padding: 20px; max-width: 1100px; }
+  section { display: none; } section.active { display: block; }
+  .grid { display: grid; grid-template-columns: 170px 1fr; gap: 6px 16px; margin-bottom: 18px; }
+  .grid .k { color: var(--muted); }
+  h2 { font-size: 15px; margin: 18px 0 10px; font-weight: 600; }
+  .bars { display: grid; grid-template-columns: 60px 1fr 170px; gap: 8px 12px; align-items: center; max-width: 720px; }
+  .bar { height: 10px; background: var(--border); border-radius: 5px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; transition: width .4s; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
+  button.btn, select, input { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; }
+  button.btn { cursor: pointer; } button.btn:hover:not(:disabled) { border-color: var(--accent); }
+  button.btn:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .msg { color: var(--muted); min-height: 1.4em; }
+  .msg.err { color: var(--err); }
+  .progress { color: var(--accent); font-weight: 500; }
+  .models { display: grid; grid-template-columns: minmax(220px, 1fr) 1.2fr; gap: 24px; }
+  #modelList { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; max-height: 60vh; overflow: auto; }
+  #modelList li { padding: 7px 12px; cursor: pointer; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 8px; }
+  #modelList li:hover { background: var(--panel); }
+  #modelList li.sel { background: #26324a; }
+  #modelList .tag { color: var(--muted); font-size: 12px; }
+  label { display: block; color: var(--muted); margin: 10px 0 4px; }
+  .form input, .form select { width: 100%; max-width: 360px; }
+  #log { background: #0f1115; border: 1px solid var(--border); border-radius: 6px; height: 65vh; overflow: auto; margin: 0; padding: 10px 12px; font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre; color: #cfe0cf; }
+  .hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hypura</h1>
+  <span id="conn">connecting…</span>
+</header>
+<nav>
+  <button data-tab="dash" class="active">Dashboard</button>
+  <button data-tab="models">Models</button>
+  <button data-tab="settings">Settings</button>
+  <button data-tab="log">Log</button>
+</nav>
+<main>
+  <!-- Dashboard -->
+  <section id="dash" class="active">
+    <div class="grid">
+      <span class="k">Model</span><span id="d-model">—</span>
+      <span class="k">Architecture</span><span id="d-arch">—</span>
+      <span class="k">Inference mode</span><span id="d-mode">—</span>
+      <span class="k">Context</span><span id="d-ctx">—</span>
+      <span class="k">GPU layers</span><span id="d-layers">—</span>
+      <span class="k">Speed</span><span id="d-speed">—</span>
+      <span class="k">Expert cache hit rate</span><span id="d-cache">—</span>
+      <span class="k">Idle</span><span id="d-idle">—</span>
+      <span class="k">Version</span><span id="d-version">—</span>
+    </div>
+    <h2>Tier placement</h2>
+    <div class="bars">
+      <span class="k">GPU</span><div class="bar"><div id="b-gpu" style="background:var(--gpu)"></div></div><span id="t-gpu">—</span>
+      <span class="k">RAM</span><div class="bar"><div id="b-ram" style="background:var(--ram)"></div></div><span id="t-ram">—</span>
+      <span class="k">NVMe</span><div class="bar"><div id="b-nvme" style="background:var(--nvme)"></div></div><span id="t-nvme">—</span>
+    </div>
+    <div class="row">
+      <select id="d-loadSel"></select>
+      <button class="btn primary" id="d-load">Load model</button>
+      <button class="btn" id="d-unload">Unload model</button>
+    </div>
+    <div class="msg" id="d-msg"></div>
+  </section>
+
+  <!-- Models + per-model profiles -->
+  <section id="models">
+    <div class="models">
+      <div>
+        <div class="row" style="margin-top:0"><button class="btn" id="m-refresh">Refresh</button><span class="msg" id="m-count"></span></div>
+        <ul id="modelList"></ul>
+      </div>
+      <div class="form">
+        <h2 id="p-title" style="margin-top:0">Select a model</h2>
+        <label>Context size (empty = server default)</label>
+        <input id="p-ctx" placeholder="e.g. 16384" inputmode="numeric">
+        <label>KV cache quantization</label>
+        <select id="p-kv"><option>auto</option><option>f16</option><option>q8_0</option><option>q4_0</option></select>
+        <label>Reasoning effort</label>
+        <select id="p-effort"><option>default</option><option>off</option><option>low</option><option>medium</option><option>high</option></select>
+        <div class="row">
+          <button class="btn primary" id="p-save" disabled>Save profile</button>
+          <button class="btn" id="p-delete" disabled>Delete profile</button>
+          <button class="btn" id="p-load" disabled>Load this model</button>
+        </div>
+        <div class="msg" id="p-msg"></div>
+        <p class="hint">Profiles apply the next time the model loads.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Settings (server defaults, runtime only) -->
+  <section id="settings">
+    <div class="form">
+      <label>Default context</label>
+      <select id="s-ctx">
+        <option>4096</option><option>8192</option><option>16384</option><option>32768</option>
+        <option>65536</option><option>131072</option>
+      </select>
+      <label>KV cache quantization</label>
+      <select id="s-kv"><option>auto</option><option>f16</option><option>q8_0</option><option>q4_0</option></select>
+      <label>Idle timeout in seconds (0 = never unload)</label>
+      <input id="s-idle" inputmode="numeric">
+      <div class="row"><button class="btn primary" id="s-save">Save</button></div>
+      <div class="msg" id="s-msg"></div>
+      <p class="hint">Applies to the next model load and is not saved across server restarts —
+        set permanent values with <code>hypura serve --context / --kv-quant / --idle-timeout</code> or the start script.</p>
+    </div>
+  </section>
+
+  <!-- Live log -->
+  <section id="log-sec">
+    <div class="row" style="margin-top:0">
+      <button class="btn" id="l-clear">Clear</button>
+      <button class="btn" id="l-copy">Copy all</button>
+      <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="l-auto" checked> Auto-scroll</label>
+      <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="l-pause"> Pause</label>
+      <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="l-hypura"> Hypura messages only</label>
+      <span class="msg" id="l-count"></span>
+    </div>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const MAX_LOG_LINES = 5000;
+
+async function api(path, opts = {}) {
+  const init = { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } };
+  if (init.body && typeof init.body !== "string") init.body = JSON.stringify(init.body);
+  const r = await fetch(path, init);
+  const text = await r.text();
+  const data = text ? JSON.parse(text) : {};
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+
+function setMsg(el, text, isErr = false) { el.textContent = text || ""; el.classList.toggle("err", !!isErr); }
+const fmtBytes = (b) => b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + " GB" : Math.round(b / 2 ** 20) + " MB";
+function fmtDuration(s) {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0");
+}
+
+// ---- Tabs -------------------------------------------------------------------
+const sections = { dash: "dash", models: "models", settings: "settings", log: "log-sec" };
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x === b));
+  Object.values(sections).forEach((id) => $(id).classList.toggle("active", id === sections[b.dataset.tab]));
+  if (b.dataset.tab === "models") loadModels();
+  if (b.dataset.tab === "settings") loadSettings();
+  if (b.dataset.tab === "log") scrollLogIfAuto();
+}));
+
+// ---- Dashboard --------------------------------------------------------------
+function setBar(name, bytes, total) {
+  const pct = total > 0 ? (bytes / total) * 100 : 0;
+  $("b-" + name).style.width = pct + "%";
+  $("t-" + name).textContent = total > 0 ? `${fmtBytes(bytes)} (${pct.toFixed(0)}%)` : "—";
+}
+
+function liveProgress(s) {
+  const p = s.prefill_progress;
+  if (p && p.total_tokens > 0) {
+    const eta = p.tok_per_sec > 0 ? ` · ETA ${fmtDuration(p.eta_secs)}` : "";
+    return `Prefilling prompt: ${p.processed_tokens.toLocaleString()}/${p.total_tokens.toLocaleString()} tokens ` +
+           `(${p.percent.toFixed(0)}%) · ${p.tok_per_sec.toFixed(1)} tok/s${eta}`;
+  }
+  const g = s.generation_progress;
+  if (g) return `Generating: ${g.tokens_generated.toLocaleString()} tokens · ${g.tok_per_sec.toFixed(1)} tok/s`;
+  return null;
+}
+
+async function refreshStatus() {
+  let s;
+  try {
+    s = await api("/api/hypura/status");
+    $("conn").textContent = `Running on ${location.host}`;
+    $("conn").className = "up";
+  } catch (e) {
+    $("conn").textContent = "Server not reachable";
+    $("conn").className = "down";
+    return;
+  }
+  const model = s.loaded_model;
+  $("d-model").textContent = model || "(none, loads on first request)";
+  $("d-arch").textContent = s.architecture || "—";
+  $("d-mode").textContent = s.inference_mode || "—";
+  $("d-ctx").textContent = s.context_size ? s.context_size.toLocaleString() + " tokens" : "—";
+  $("d-layers").textContent = model ? s.n_gpu_layers : "—";
+  const live = liveProgress(s);
+  const gen = s.last_tok_per_sec || 0, pre = s.last_prefill_tok_per_sec || 0;
+  $("d-speed").innerHTML = "";
+  if (live) {
+    const span = document.createElement("span"); span.className = "progress"; span.textContent = live;
+    $("d-speed").appendChild(span);
+  } else {
+    $("d-speed").textContent = gen > 0 || pre > 0
+      ? `${gen.toFixed(1)} tok/s generation · ${pre.toFixed(1)} tok/s prefill (last request)`
+      : "no requests yet";
+  }
+  $("d-cache").textContent = s.expert_cache_hit_rate != null ? (s.expert_cache_hit_rate * 100).toFixed(1) + "%" : "n/a";
+  $("d-idle").textContent = model ? fmtDuration(s.idle_seconds || 0) : "—";
+  $("d-version").textContent = s.version || "—";
+  const gpu = s.gpu_bytes || 0, ram = s.ram_bytes || 0, nvme = s.nvme_bytes || 0, total = gpu + ram + nvme;
+  setBar("gpu", gpu, total); setBar("ram", ram, total); setBar("nvme", nvme, total);
+  $("d-unload").disabled = !model;
+}
+
+async function loadModel(name, msgEl) {
+  setMsg(msgEl, `Loading ${name}… (can take a minute for large models)`);
+  try {
+    const r = await api("/api/hypura/load", { method: "POST", body: { model: name } });
+    setMsg(msgEl, `Loaded ${r.loaded}.`);
+  } catch (e) { setMsg(msgEl, "Load failed: " + e.message, true); }
+  refreshStatus();
+}
+
+$("d-load").addEventListener("click", () => { const n = $("d-loadSel").value; if (n) loadModel(n, $("d-msg")); });
+$("d-unload").addEventListener("click", async () => {
+  try { await api("/api/hypura/unload", { method: "POST" }); setMsg($("d-msg"), "Model unloaded."); }
+  catch (e) { setMsg($("d-msg"), "Unload failed: " + e.message, true); }
+  refreshStatus();
+});
+
+// ---- Models & profiles ------------------------------------------------------
+let profiles = {}, modelNames = [], selected = null;
+
+async function loadModels() {
+  setMsg($("m-count"), "Loading…");
+  try {
+    const tags = await api("/api/tags");
+    modelNames = (tags.models || []).map((m) => m.name).sort((a, b) => a.localeCompare(b));
+    profiles = (await api("/api/hypura/profiles")).profiles || {};
+    setMsg($("m-count"), `${modelNames.length} model(s), ${Object.keys(profiles).length} profile(s).`);
+  } catch (e) { setMsg($("m-count"), "Could not list models: " + e.message, true); }
+  renderModelList();
+  fillLoadSelect();
+  showProfile(selected);
+}
+
+function renderModelList() {
+  const ul = $("modelList"); ul.innerHTML = "";
+  for (const name of modelNames) {
+    const li = document.createElement("li");
+    li.textContent = name;
+    if (profiles[name]) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "profile"; li.appendChild(t); }
+    li.classList.toggle("sel", name === selected);
+    li.addEventListener("click", () => { selected = name; renderModelList(); showProfile(name); });
+    ul.appendChild(li);
+  }
+}
+
+function fillLoadSelect() {
+  const sel = $("d-loadSel"), cur = sel.value; sel.innerHTML = "";
+  for (const n of modelNames) { const o = document.createElement("option"); o.textContent = n; sel.appendChild(o); }
+  if (modelNames.includes(cur)) sel.value = cur;
+}
+
+function showProfile(name) {
+  const p = name ? profiles[name] : null;
+  $("p-title").textContent = !name ? "Select a model" : p ? name : `${name} (no profile)`;
+  $("p-ctx").value = p && p.context_size ? p.context_size : "";
+  $("p-kv").value = (p && p.kv_quant) || "auto";
+  $("p-effort").value = (p && p.reasoning_effort) || "default";
+  $("p-save").disabled = $("p-load").disabled = !name;
+  $("p-delete").disabled = !p;
+}
+
+$("m-refresh").addEventListener("click", loadModels);
+$("p-save").addEventListener("click", async () => {
+  if (!selected) return;
+  const body = { model: selected };
+  const ctx = $("p-ctx").value.trim();
+  if (ctx) {
+    if (!/^\d+$/.test(ctx) || +ctx < 256) return setMsg($("p-msg"), "Context size must be a whole number ≥ 256.", true);
+    body.context_size = +ctx;
+  }
+  if ($("p-kv").value !== "auto") body.kv_quant = $("p-kv").value;
+  if ($("p-effort").value !== "default") body.reasoning_effort = $("p-effort").value;
+  try {
+    await api("/api/hypura/profiles", { method: "POST", body });
+    setMsg($("p-msg"), Object.keys(body).length === 1 ? `Profile for ${selected} cleared.` : `Profile for ${selected} saved.`);
+  } catch (e) { setMsg($("p-msg"), "Save failed: " + e.message, true); }
+  loadModels();
+});
+$("p-delete").addEventListener("click", async () => {
+  if (!selected) return;
+  try { await api("/api/hypura/profiles", { method: "DELETE", body: { model: selected } }); setMsg($("p-msg"), `Profile for ${selected} deleted.`); }
+  catch (e) { setMsg($("p-msg"), "Delete failed: " + e.message, true); }
+  loadModels();
+});
+$("p-load").addEventListener("click", () => { if (selected) loadModel(selected, $("p-msg")); });
+
+// ---- Settings ---------------------------------------------------------------
+function selectValue(sel, value) {
+  value = String(value);
+  if (![...sel.options].some((o) => o.textContent === value)) {
+    const o = document.createElement("option"); o.textContent = value; sel.appendChild(o);
+  }
+  sel.value = value;
+}
+
+async function loadSettings() {
+  try {
+    const s = await api("/api/hypura/settings");
+    selectValue($("s-ctx"), s.default_context);
+    $("s-kv").value = s.kv_quant;
+    $("s-idle").value = s.idle_timeout_secs;
+    setMsg($("s-msg"), "");
+  } catch (e) { setMsg($("s-msg"), "Could not load settings: " + e.message, true); }
+}
+
+$("s-save").addEventListener("click", async () => {
+  const idle = $("s-idle").value.trim();
+  if (!/^\d+$/.test(idle)) return setMsg($("s-msg"), "Idle timeout must be a whole number of seconds.", true);
+  try {
+    await api("/api/hypura/settings", { method: "PUT",
+      body: { default_context: +$("s-ctx").value, kv_quant: $("s-kv").value, idle_timeout_secs: +idle } });
+    setMsg($("s-msg"), "Saved. Applies to the next model load.");
+  } catch (e) { setMsg($("s-msg"), "Save failed: " + e.message, true); }
+  loadSettings();
+});
+
+// ---- Live log ---------------------------------------------------------------
+let logLines = [], logNext = 0, logBusy = false;
+const isHypuraLine = (l) => l.includes("hypura::") || l.startsWith("---");
+
+function renderLog() {
+  const only = $("l-hypura").checked;
+  const shown = only ? logLines.filter(isHypuraLine) : logLines;
+  $("log").textContent = shown.join("\n");
+  setMsg($("l-count"), `${shown.length.toLocaleString()} lines`);
+  scrollLogIfAuto();
+}
+function scrollLogIfAuto() { if ($("l-auto").checked) $("log").scrollTop = $("log").scrollHeight; }
+
+async function pollLog() {
+  if (logBusy || $("l-pause").checked) return;
+  logBusy = true;
+  try {
+    const r = await api(`/api/hypura/logs?since=${logNext}`);
+    logNext = r.next;
+    if (r.lines.length) {
+      logLines.push(...r.lines);
+      if (logLines.length > MAX_LOG_LINES) logLines = logLines.slice(-MAX_LOG_LINES);
+      renderLog();
+    }
+  } catch (e) { /* server down; the header shows it */ }
+  logBusy = false;
+}
+
+$("l-hypura").addEventListener("change", renderLog);
+$("l-auto").addEventListener("change", scrollLogIfAuto);
+$("l-clear").addEventListener("click", async () => {
+  try { await api("/api/hypura/logs", { method: "DELETE" }); } catch (e) {}
+  logLines = []; renderLog();
+});
+$("l-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("log").textContent); setMsg($("l-count"), "Copied."); }
+  catch (e) { setMsg($("l-count"), "Copy failed (clipboard needs https or localhost).", true); }
+});
+
+// ---- Start ------------------------------------------------------------------
+refreshStatus();
+loadModels();
+pollLog();
+setInterval(refreshStatus, 2000);
+setInterval(pollLog, 1000);
+</script>
+</body>
+</html>

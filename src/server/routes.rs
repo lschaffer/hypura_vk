@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -14,6 +14,7 @@ use crate::server::manager::ModelManager;
 use crate::server::ollama_types::*;
 use crate::server::openai_types::*;
 use crate::server::streaming;
+use crate::telemetry::logbuf;
 use crate::telemetry::metrics::TelemetryEmitter;
 
 use tower_http::cors::{Any, CorsLayer};
@@ -21,6 +22,9 @@ use tower_http::cors::{Any, CorsLayer};
 pub struct AppState {
     pub manager: Arc<std::sync::Mutex<ModelManager>>,
     pub telemetry: Arc<TelemetryEmitter>,
+    /// Unload the model after this many idle seconds (0 = never); changeable
+    /// at runtime via `PUT /api/hypura/settings`.
+    pub idle_timeout_secs: Arc<std::sync::atomic::AtomicU64>,
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -42,6 +46,16 @@ pub fn router(state: Arc<AppState>) -> Router {
         // Hypura telemetry, lifecycle & per-model profiles API
         .route("/api/hypura/status", get(hypura_status_handler))
         .route("/api/hypura/unload", post(hypura_unload_handler))
+        .route("/api/hypura/load", post(hypura_load_handler))
+        .route(
+            "/api/hypura/settings",
+            get(hypura_get_settings_handler).put(hypura_put_settings_handler),
+        )
+        .route(
+            "/api/hypura/logs",
+            get(hypura_logs_handler).delete(hypura_clear_logs_handler),
+        )
+        .route("/dashboard", get(dashboard_handler))
         .route(
             "/api/hypura/profiles",
             get(hypura_list_profiles_handler)
@@ -1126,6 +1140,170 @@ async fn hypura_unload_handler(State(state): State<Arc<AppState>>) -> Response {
         Err(msg) => (
             StatusCode::CONFLICT,
             Json(serde_json::json!({"error": msg, "unloaded": false})),
+        )
+            .into_response(),
+    }
+}
+
+// ---- Web dashboard ------------------------------------------------------------
+
+const DASHBOARD_HTML: &str = include_str!("dashboard.html");
+
+/// `GET /dashboard` — single-page web UI (dashboard, models, settings, live log).
+async fn dashboard_handler() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        DASHBOARD_HTML,
+    )
+        .into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct LogsQuery {
+    #[serde(default)]
+    since: u64,
+    #[serde(default = "default_log_limit")]
+    limit: usize,
+}
+
+fn default_log_limit() -> usize {
+    2000
+}
+
+/// `GET /api/hypura/logs?since=N` — buffered log lines from sequence `N` on;
+/// poll again with the returned `next`.
+async fn hypura_logs_handler(Query(q): Query<LogsQuery>) -> Json<serde_json::Value> {
+    let (lines, next) = logbuf::since(q.since, q.limit.min(5000));
+    let lines: Vec<String> = lines.into_iter().map(|(_, l)| l).collect();
+    Json(serde_json::json!({ "next": next, "lines": lines }))
+}
+
+/// `DELETE /api/hypura/logs` — clear the in-memory log buffer.
+async fn hypura_clear_logs_handler() -> Json<serde_json::Value> {
+    logbuf::clear();
+    Json(serde_json::json!({ "cleared": true }))
+}
+
+fn kv_quant_name(kv: Option<crate::scheduler::types::KvQuantization>) -> &'static str {
+    use crate::scheduler::types::KvQuantization;
+    match kv {
+        None => "auto",
+        Some(KvQuantization::F16) => "f16",
+        Some(KvQuantization::Q8_0) => "q8_0",
+        Some(KvQuantization::Q4_0) => "q4_0",
+    }
+}
+
+fn settings_json(state: &AppState) -> serde_json::Value {
+    let mgr = state.manager.lock().unwrap();
+    serde_json::json!({
+        "default_context": mgr.default_context,
+        "kv_quant": kv_quant_name(mgr.default_kv_quant),
+        "idle_timeout_secs": state.idle_timeout_secs.load(std::sync::atomic::Ordering::Relaxed),
+    })
+}
+
+/// `GET /api/hypura/settings` — server defaults (apply to the next model load).
+async fn hypura_get_settings_handler(
+    State(state): State<Arc<AppState>>,
+) -> Json<serde_json::Value> {
+    Json(settings_json(&state))
+}
+
+#[derive(serde::Deserialize)]
+struct SettingsUpdate {
+    default_context: Option<u32>,
+    kv_quant: Option<String>,
+    idle_timeout_secs: Option<u64>,
+}
+
+/// `PUT /api/hypura/settings` — change server defaults at runtime (not persisted).
+async fn hypura_put_settings_handler(
+    State(state): State<Arc<AppState>>,
+    Json(update): Json<SettingsUpdate>,
+) -> Response {
+    use crate::scheduler::types::KvQuantization;
+    let bad = |msg: &str| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response()
+    };
+    if update.default_context.is_some_and(|c| c < 256) {
+        return bad("default_context must be >= 256");
+    }
+    let kv = match update
+        .kv_quant
+        .as_deref()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        None => None,
+        Some("auto") | Some("") => Some(None),
+        Some("f16") => Some(Some(KvQuantization::F16)),
+        Some("q8_0") | Some("q8") => Some(Some(KvQuantization::Q8_0)),
+        Some("q4_0") | Some("q4") => Some(Some(KvQuantization::Q4_0)),
+        Some(_) => return bad("kv_quant must be auto, f16, q8_0 or q4_0"),
+    };
+    {
+        let mut mgr = state.manager.lock().unwrap();
+        if let Some(c) = update.default_context {
+            mgr.default_context = c;
+        }
+        if let Some(kv) = kv {
+            mgr.default_kv_quant = kv;
+        }
+    }
+    if let Some(secs) = update.idle_timeout_secs {
+        state
+            .idle_timeout_secs
+            .store(secs, std::sync::atomic::Ordering::Relaxed);
+    }
+    tracing::info!("Settings updated via API: {}", settings_json(&state));
+    Json(settings_json(&state)).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct LoadRequest {
+    model: String,
+    #[serde(default)]
+    context_size: Option<u32>,
+}
+
+/// `POST /api/hypura/load` — load (or switch to) a model; 409 while a request
+/// is using the current model.
+async fn hypura_load_handler(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<LoadRequest>,
+) -> Response {
+    let manager = state.manager.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let mut mgr = manager.lock().unwrap();
+        let busy = mgr
+            .active_model
+            .as_ref()
+            .is_some_and(|a| Arc::strong_count(&a.loaded) > 1 || a.loaded.try_lock().is_err());
+        if busy {
+            return Err((
+                StatusCode::CONFLICT,
+                "Model is currently busy serving a request".to_string(),
+            ));
+        }
+        mgr.get_or_load(&req.model, req.context_size)
+            .map(|(_, name, _)| name)
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("{e:#}")))
+    })
+    .await;
+    match result {
+        Ok(Ok(name)) => Json(serde_json::json!({ "loaded": name })).into_response(),
+        Ok(Err((code, msg))) => (code, Json(serde_json::json!({ "error": msg }))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("load task failed: {e}") })),
         )
             .into_response(),
     }

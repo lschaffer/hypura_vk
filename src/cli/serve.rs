@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use hypura::server::manager::ModelManager;
@@ -48,6 +49,9 @@ async fn run_async(
             "q4_0" | "q4" => Some(hypura::scheduler::types::KvQuantization::Q4_0),
             _ => None,
         });
+    // llama.cpp's own log also feeds the web dashboard's live log.
+    hypura::telemetry::logbuf::install_llama_log_forwarding();
+
     let registry = ModelRegistry::new(models_dir, ollama_dir);
     let manager = ModelManager::new(registry, context, model, parsed_kv)?;
     let telemetry = Arc::new(TelemetryEmitter::new(256));
@@ -55,20 +59,22 @@ async fn run_async(
     let state = Arc::new(AppState {
         manager: Arc::new(std::sync::Mutex::new(manager)),
         telemetry,
+        idle_timeout_secs: Arc::new(AtomicU64::new(idle_timeout_secs)),
     });
 
-    if idle_timeout_secs > 0 {
-        let state_clone = state.clone();
-        let timeout = std::time::Duration::from_secs(idle_timeout_secs);
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
-            loop {
-                interval.tick().await;
+    // Idle unloading; the timeout can change at runtime (dashboard settings).
+    let state_clone = state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
+        loop {
+            interval.tick().await;
+            let secs = state_clone.idle_timeout_secs.load(Ordering::Relaxed);
+            if secs > 0 {
                 let mut mgr = state_clone.manager.lock().unwrap();
-                mgr.maybe_unload_idle(timeout);
+                mgr.maybe_unload_idle(std::time::Duration::from_secs(secs));
             }
-        });
-    }
+        }
+    });
 
     let app = routes::router(state.clone());
     let bind_addr = format!("{host}:{port}");
@@ -79,6 +85,7 @@ async fn run_async(
     println!("  Endpoint: http://{bind_addr}");
     println!("  Ollama-compatible API: /api/tags, /api/show, /api/chat, /api/generate");
     println!("  OpenAI-compatible API: /v1/models, /v1/chat/completions, /v1/completions");
+    println!("  Web dashboard: http://{bind_addr}/dashboard");
     if idle_timeout_secs > 0 {
         println!(
             "  Idle memory timeout: {}s (auto-unloads from VRAM when inactive)",
