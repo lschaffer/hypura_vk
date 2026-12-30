@@ -6,12 +6,33 @@
 
 use sysinfo::System;
 
-/// Total physical RAM in bytes.
+/// Total RAM usable by this process in bytes: physical RAM, or the container's
+/// cgroup memory limit when lower (see [`memory_limits`]).
 pub fn total_physical_memory() -> u64 {
-    System::new_with_specifics(
+    memory_limits().0
+}
+
+/// `(total, available)` RAM in bytes for this process. Inside a container
+/// (Docker, RunPod, ...) sysinfo reports the host's RAM — e.g. 1 TB on a pod
+/// limited to 31 GB — so on Linux the cgroup limit caps both values; planning
+/// against host RAM would get the process OOM-killed instead of spilling to NVMe.
+pub fn memory_limits() -> (u64, u64) {
+    let sys = System::new_with_specifics(
         sysinfo::RefreshKind::new().with_memory(sysinfo::MemoryRefreshKind::everything()),
-    )
-    .total_memory()
+    );
+    let total = sys.total_memory();
+    // available_memory can return 0 on some platforms; fall back to free_memory
+    let available = match sys.available_memory() {
+        0 => sys.free_memory(),
+        a => a,
+    };
+    #[cfg(target_os = "linux")]
+    if let Some(cg) = sys.cgroup_limits() {
+        if cg.total_memory > 0 && cg.total_memory < total {
+            return (cg.total_memory, cg.free_memory.min(available));
+        }
+    }
+    (total, available)
 }
 
 /// CPU marketing name (e.g. "AMD Ryzen 9 7950X").
@@ -26,12 +47,14 @@ pub fn cpu_model_name() -> String {
         .unwrap_or_else(|| "Unknown".to_string())
 }
 
-/// Total logical CPU count.
+/// Logical CPU count usable by this process: capped by `available_parallelism`,
+/// which honours container CPU quotas and affinity masks.
 pub fn total_logical_cores() -> u32 {
     let s = System::new_with_specifics(
         sysinfo::RefreshKind::new().with_cpu(sysinfo::CpuRefreshKind::everything()),
     );
-    s.cpus().len().max(1) as u32
+    let usable = std::thread::available_parallelism().map_or(usize::MAX, |n| n.get());
+    s.cpus().len().min(usable).max(1) as u32
 }
 
 /// OS version string (e.g. "Windows 11 24H2", "15.1").

@@ -13,19 +13,8 @@ pub fn profile_memory() -> anyhow::Result<MemoryProfile> {
 pub fn profile_memory_with_gpu(
     gpu_profile: Option<crate::profiler::types::GpuProfile>,
 ) -> anyhow::Result<MemoryProfile> {
-    let mut sys = sysinfo::System::new_all();
-    sys.refresh_memory();
-
-    let total_bytes = sys.total_memory();
-    // available_memory can return 0 on some platforms; fall back to free_memory
-    let available_bytes = {
-        let avail = sys.available_memory();
-        if avail > 0 {
-            avail
-        } else {
-            sys.free_memory()
-        }
-    };
+    // Container-aware (cgroup limit on Linux), see `platform::sysinfo::memory_limits`.
+    let (total_bytes, available_bytes) = crate::platform::sysinfo::memory_limits();
     let bandwidth_bytes_per_sec = measure_memory_bandwidth();
     // Shared memory: the only GPU is an integrated one — its "VRAM" is a
     // carve-out of system RAM, so the GPU+RAM budget must stay combined.

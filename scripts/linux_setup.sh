@@ -74,9 +74,21 @@ echo "== build"
 cd "$(dirname "$0")/.."
 git submodule update --init --recursive
 # Vulkan shader / CUDA kernel sources are memory-hungry to compile: ~2-3 GB per job.
-mem_gb=$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)
-jobs=$(( mem_gb / 3 )); [ "$jobs" -lt 1 ] && jobs=1
-[ "$jobs" -gt "$(nproc)" ] && jobs=$(nproc)
+# Containers report the host's RAM and CPUs in /proc/meminfo and nproc (a RunPod
+# pod showed 1 TB / 256 CPUs with a 31 GB / 6.8-CPU cgroup limit), so prefer the
+# cgroup v2 limits when set.
+mem_bytes=$(awk '/MemTotal/ {print $2 * 1024}' /proc/meminfo)
+cg_mem=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
+[ "$cg_mem" != "max" ] && [ "$cg_mem" -lt "$mem_bytes" ] && mem_bytes=$cg_mem
+cpus=$(nproc)
+read -r cg_quota cg_period < /sys/fs/cgroup/cpu.max 2>/dev/null || cg_quota=max
+if [ "${cg_quota:-max}" != "max" ]; then
+    cg_cpus=$(( (cg_quota + cg_period - 1) / cg_period ))
+    [ "$cg_cpus" -lt "$cpus" ] && cpus=$cg_cpus
+fi
+jobs=$(( mem_bytes / (3 * 1024 * 1024 * 1024) )); [ "$jobs" -lt 1 ] && jobs=1
+[ "$jobs" -gt "$cpus" ] && jobs=$cpus
+echo "build jobs: $jobs (cpus=$cpus, mem=$(( mem_bytes / 1073741824 )) GiB)"
 CMAKE_BUILD_PARALLEL_LEVEL=$jobs cargo build --release -j "$jobs"
 
 echo
