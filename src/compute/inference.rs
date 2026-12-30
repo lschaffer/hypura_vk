@@ -1545,12 +1545,18 @@ pub fn compute_gpu_budget(
     } else {
         3800 * 1024 * 1024
     };
-    // Small discrete cards (2-4 GB) can't spare 3.6 GB; cap at 25% of VRAM like
-    // `compute_tier_capacities` so they still get a weight budget.
+    // Discrete cards have their own VRAM pool and CUDA/Vulkan compute buffers are
+    // small with flash attention (Qwen 4 35B-A3B at 64k ctx: ~0.2 GB compute +
+    // 0.2 GB KV on a 24 GB card, where 3.8 GB left 4.7 GB of VRAM idle and kept
+    // output.weight on the CPU). Reserve 8% of VRAM, at least 1.5 GB, at most the
+    // conservative constant, and never more than 25% (small 2-4 GB cards).
     let runtime_overhead = if hw.memory.is_unified {
         base_overhead
     } else {
-        base_overhead.min(gpu_working_set / 4)
+        (gpu_working_set * 8 / 100)
+            .max(1536 * 1024 * 1024)
+            .min(base_overhead)
+            .min(gpu_working_set / 4)
     };
 
     gpu_working_set
