@@ -674,12 +674,24 @@ async fn v1_chat_completions_handler(
         }
     };
 
+    // The model profile's sampling defaults first (e.g. the model card's official
+    // temperature/top_k), then anything the request sets explicitly.
+    let profile = state.manager.lock().unwrap().profile_for(&model_name);
     let mut sampling = crate::compute::ffi::SamplingParams::default();
+    if let Some(ref p) = profile {
+        p.apply_sampling_defaults(&mut sampling);
+    }
     if let Some(t) = req.temperature {
         sampling.temperature = t;
     }
     if let Some(p) = req.top_p {
         sampling.top_p = p;
+    }
+    if let Some(k) = req.top_k {
+        sampling.top_k = k;
+    }
+    if let Some(m) = req.min_p {
+        sampling.min_p = m;
     }
     if let Some(m) = req.max_tokens {
         sampling.max_tokens = m;
@@ -690,22 +702,21 @@ async fn v1_chat_completions_handler(
     if let Some(seed) = req.seed {
         sampling.seed = seed;
     }
-    if let Some(rp) = req.presence_penalty {
-        sampling.repeat_penalty = rp;
+    if let Some(p) = req.presence_penalty {
+        sampling.presence_penalty = p;
+    }
+    if let Some(f) = req.frequency_penalty {
+        sampling.frequency_penalty = f;
+    }
+    if let Some(r) = req.repeat_penalty {
+        sampling.repeat_penalty = r;
     }
 
     // Convert OpenAIChatMessage to internal ChatMessage while resolving tool_call_id -> function name
     let mut id_to_tool_name = std::collections::HashMap::<String, String>::new();
     // A model profile's reasoning_effort applies when the request sets none.
-    // Only "off" has an effect here: the chat templates in this fork don't
-    // consume low/medium/high effort hints.
     let profile_effort = if req.reasoning_effort.is_none() {
-        state
-            .manager
-            .lock()
-            .unwrap()
-            .profile_for(&model_name)
-            .and_then(|p| p.reasoning_effort)
+        profile.as_ref().and_then(|p| p.reasoning_effort.clone())
     } else {
         None
     };
@@ -1343,14 +1354,9 @@ async fn hypura_list_profiles_handler(
 #[derive(serde::Deserialize)]
 struct UpsertProfileRequest {
     model: String,
-    #[serde(default)]
-    context_size: Option<u32>,
-    #[serde(default)]
-    kv_quant: Option<String>,
-    #[serde(default)]
-    reasoning_effort: Option<String>,
-    #[serde(default)]
-    mmproj_path: Option<String>,
+    /// All profile fields (context, KV quant, reasoning effort, sampling defaults).
+    #[serde(flatten)]
+    profile: crate::server::profiles::ModelProfile,
 }
 
 /// `POST /api/hypura/profiles` — create/replace; an all-default profile deletes it.
@@ -1359,13 +1365,7 @@ async fn hypura_upsert_profile_handler(
     Json(req): Json<UpsertProfileRequest>,
 ) -> Response {
     let mut mgr = state.manager.lock().unwrap();
-    let profile = crate::server::profiles::ModelProfile {
-        context_size: req.context_size,
-        kv_quant: req.kv_quant,
-        reasoning_effort: req.reasoning_effort,
-        mmproj_path: req.mmproj_path,
-    };
-    match mgr.profiles.upsert(req.model.clone(), profile) {
+    match mgr.profiles.upsert(req.model.clone(), req.profile) {
         Ok(()) => {
             Json(serde_json::json!({ "status": "saved", "model": req.model })).into_response()
         }

@@ -26,6 +26,13 @@ pub struct OpenAIChatCompletionRequest {
     pub presence_penalty: Option<f32>,
     #[serde(default)]
     pub frequency_penalty: Option<f32>,
+    /// Non-OpenAI sampling fields many clients send (llama.cpp / vLLM style).
+    #[serde(default)]
+    pub top_k: Option<i32>,
+    #[serde(default)]
+    pub min_p: Option<f32>,
+    #[serde(default)]
+    pub repeat_penalty: Option<f32>,
     #[serde(default)]
     pub num_ctx: Option<u32>,
     #[serde(default)]

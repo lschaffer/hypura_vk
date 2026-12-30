@@ -22,6 +22,22 @@ pub struct ModelProfile {
     /// support yet, so it is not used at load time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mmproj_path: Option<String>,
+    /// Sampling defaults for this model (used when the request doesn't set
+    /// them), e.g. the model's official values from its Ollama/HF card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_p: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_k: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_p: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presence_penalty: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frequency_penalty: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat_penalty: Option<f32>,
 }
 
 impl ModelProfile {
@@ -50,6 +66,39 @@ impl ModelProfile {
                 .as_deref()
                 .is_none_or(|s| s.is_empty() || s.eq_ignore_ascii_case("default"))
             && self.mmproj_path.as_deref().is_none_or(|s| s.is_empty())
+            && self.temperature.is_none()
+            && self.top_p.is_none()
+            && self.top_k.is_none()
+            && self.min_p.is_none()
+            && self.presence_penalty.is_none()
+            && self.frequency_penalty.is_none()
+            && self.repeat_penalty.is_none()
+    }
+
+    /// Apply this profile's sampling defaults to `s` (request values override
+    /// them afterwards).
+    pub fn apply_sampling_defaults(&self, s: &mut crate::compute::ffi::SamplingParams) {
+        if let Some(v) = self.temperature {
+            s.temperature = v;
+        }
+        if let Some(v) = self.top_p {
+            s.top_p = v;
+        }
+        if let Some(v) = self.top_k {
+            s.top_k = v;
+        }
+        if let Some(v) = self.min_p {
+            s.min_p = v;
+        }
+        if let Some(v) = self.presence_penalty {
+            s.presence_penalty = v;
+        }
+        if let Some(v) = self.frequency_penalty {
+            s.frequency_penalty = v;
+        }
+        if let Some(v) = self.repeat_penalty {
+            s.repeat_penalty = v;
+        }
     }
 }
 
@@ -153,7 +202,9 @@ mod tests {
                     context_size: Some(16384),
                     kv_quant: Some("q8_0".into()),
                     reasoning_effort: Some("low".into()),
-                    mmproj_path: None,
+                    temperature: Some(1.0),
+                    top_k: Some(20),
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -165,6 +216,9 @@ mod tests {
         assert_eq!(p.context_size, Some(16384));
         assert_eq!(p.parsed_kv_quant(), Some(KvQuantization::Q8_0));
         assert_eq!(p.reasoning_effort.as_deref(), Some("low"));
+        let mut s = crate::compute::ffi::SamplingParams::default();
+        p.apply_sampling_defaults(&mut s);
+        assert_eq!((s.temperature, s.top_k), (1.0, 20));
 
         let _ = std::fs::remove_file(&tmp);
     }
