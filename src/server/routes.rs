@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::compute::inference::{GenerateFromLoadedParams, GenerationResult};
-use crate::server::chat::format_chat_prompt;
+use crate::server::chat::build_chat_prompt;
 use crate::server::manager::ModelManager;
 use crate::server::ollama_types::*;
 use crate::server::openai_types::*;
@@ -400,7 +400,13 @@ async fn chat_handler(
         }
         let tmpl = model.model.chat_template().unwrap_or_default();
         let full_hint = format!("{} {} {} {}", arch, active_model_name, model_req_name, tmpl);
-        let prompt = format_chat_prompt(&req_messages, req_tools.as_ref(), Some(&full_hint));
+        let prompt = build_chat_prompt(
+            &req_messages,
+            req_tools.as_ref(),
+            &full_hint,
+            Some(&tmpl),
+            None,
+        );
         if !is_streaming && prompt.len() > 12000 {
             let estimated_tokens = prompt.len() / 4;
             tracing::warn!(
@@ -766,7 +772,13 @@ async fn v1_chat_completions_handler(
             "{} {} {} {}{}",
             arch, active_model_name, model_req_name, tmpl, no_think_hint
         );
-        let prompt = format_chat_prompt(&internal_messages, req_tools.as_ref(), Some(&full_hint));
+        let prompt = build_chat_prompt(
+            &internal_messages,
+            req_tools.as_ref(),
+            &full_hint,
+            Some(&tmpl),
+            None,
+        );
         if !is_streaming && prompt.len() > 12000 {
             let estimated_tokens = prompt.len() / 4;
             tracing::warn!(

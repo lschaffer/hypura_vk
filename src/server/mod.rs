@@ -1,4 +1,5 @@
 pub mod chat;
+pub mod chat_template;
 pub mod manager;
 pub mod ollama_types;
 pub mod openai_types;

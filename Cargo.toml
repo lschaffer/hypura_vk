@@ -45,6 +45,9 @@ thiserror = "2"
 tokio-stream = "0.1"
 chrono = { version = "0.4", features = ["serde"] }
 byteorder = "1"
+# Model-embedded Jinja chat templates (GGUF tokenizer.chat_template)
+minijinja = { version = "2", features = ["json", "loop_controls"] }
+minijinja-contrib = { version = "2", features = ["pycompat"] }
 
 # POSIX syscalls (platform/unix.rs)
 [target.'cfg(unix)'.dependencies]

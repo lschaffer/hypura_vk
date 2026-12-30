@@ -43,6 +43,94 @@ fn normalize_mistral_call_id(raw_id: &str) -> String {
     combined[..9].to_string()
 }
 
+/// Model families with a hand-written prompt format in this module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PromptFamily {
+    GptOss,
+    Inkling2,
+    Qwen,
+    Nemotron,
+    Granite,
+    Glm,
+    Gemma4,
+    Gemma,
+    Mistral,
+}
+
+/// Detect the prompt family from the lowercase hint (architecture, model names
+/// and the GGUF chat template text).
+fn detect_prompt_family(l: &str) -> Option<PromptFamily> {
+    if l.contains("gptoss") || l.contains("gpt-oss") || l.contains("openai_moe") {
+        Some(PromptFamily::GptOss)
+    } else if l.contains("inkling")
+        || l.contains("<|message_user|>")
+        || l.contains("<|content_text|>")
+    {
+        Some(PromptFamily::Inkling2)
+    } else if l.contains("qwen") {
+        Some(PromptFamily::Qwen)
+    } else if l.contains("nemotron") || l.contains("<special_10>") || l.contains("<toolcall>") {
+        Some(PromptFamily::Nemotron)
+    } else if l.contains("granite") || l.contains("<|start_of_role|>") {
+        Some(PromptFamily::Granite)
+    } else if l.contains("glm") || l.contains("[gmask]") {
+        Some(PromptFamily::Glm)
+    } else if l.contains("gemma4")
+        || l.contains("gemma-4")
+        || l.contains("gemma_4")
+        || l.contains("<|turn>")
+        || l.contains("<|tool>declaration:")
+    {
+        Some(PromptFamily::Gemma4)
+    } else if l.contains("gemma") || l.contains("<start_of_turn>") {
+        Some(PromptFamily::Gemma)
+    } else if l.contains("mistral")
+        || l.contains("ministral")
+        || l.contains("codestral")
+        || l.contains("devstral")
+        || l.contains("magistral")
+        || l.contains("pixtral")
+        || (l.contains("nemo") && !l.contains("nemotron"))
+        || l.contains("[available_tools]")
+        || l.contains("[tool_calls]")
+        || l.contains("[system_prompt]")
+    {
+        Some(PromptFamily::Mistral)
+    } else {
+        None
+    }
+}
+
+/// Build the prompt for a chat request. Families with a hand-written format use
+/// it (tuned tool-call instructions); anything else renders the model's own
+/// GGUF chat template, falling back to ChatML if there is none or it fails.
+/// `HYPURA_CHAT_TEMPLATE=gguf` forces the GGUF template, `builtin` disables it.
+pub fn build_chat_prompt(
+    messages: &[ChatMessage],
+    tools: Option<&serde_json::Value>,
+    hint: &str,
+    gguf_template: Option<&str>,
+    reasoning_effort: Option<&str>,
+) -> String {
+    let mode = std::env::var("HYPURA_CHAT_TEMPLATE")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let use_gguf = match mode.as_str() {
+        "gguf" => true,
+        "builtin" => false,
+        _ => detect_prompt_family(&hint.to_lowercase()).is_none(),
+    };
+    if let Some(template) = gguf_template.filter(|t| use_gguf && !t.trim().is_empty()) {
+        match crate::server::chat_template::render(template, messages, tools, reasoning_effort) {
+            Ok(prompt) => return prompt,
+            Err(e) => {
+                tracing::warn!("GGUF chat template failed to render ({e:#}); using built-in format")
+            }
+        }
+    }
+    format_chat_prompt(messages, tools, Some(hint))
+}
+
 /// Format chat messages (and optional tool definitions) into a prompt string
 /// customized for the underlying model architecture (e.g. GPT-OSS / Harmony vs ChatML).
 pub fn format_chat_prompt(
@@ -52,64 +140,19 @@ pub fn format_chat_prompt(
 ) -> String {
     let l = hint.unwrap_or_default().to_lowercase();
 
-    let is_gpt_oss = l.contains("gptoss") || l.contains("gpt-oss") || l.contains("openai_moe");
-    if is_gpt_oss {
-        return format_gptoss_chat_prompt(messages, tools);
-    }
-
-    let is_inkling2 =
-        l.contains("inkling") || l.contains("<|message_user|>") || l.contains("<|content_text|>");
-    if is_inkling2 {
-        return format_inkling2_chat_prompt(messages, tools, l.contains("__hypura_no_think__"));
-    }
-
-    let is_qwen = l.contains("qwen");
-    if is_qwen {
-        return format_qwen_chat_prompt(messages, tools, &l);
-    }
-
-    let is_nemotron =
-        l.contains("nemotron") || l.contains("<special_10>") || l.contains("<toolcall>");
-    if is_nemotron {
-        return format_nemotron_chat_prompt(messages, tools, &l);
-    }
-
-    let is_granite = l.contains("granite") || l.contains("<|start_of_role|>");
-    if is_granite {
-        return format_granite_chat_prompt(messages, tools);
-    }
-
-    let is_glm = l.contains("glm") || l.contains("[gmask]");
-    if is_glm {
-        return format_glm_chat_prompt(messages, tools);
-    }
-
-    let is_gemma4 = l.contains("gemma4")
-        || l.contains("gemma-4")
-        || l.contains("gemma_4")
-        || l.contains("<|turn>")
-        || l.contains("<|tool>declaration:");
-    if is_gemma4 {
-        return format_gemma4_chat_prompt(messages, tools);
-    }
-
-    let is_gemma = l.contains("gemma") || l.contains("<start_of_turn>");
-    if is_gemma {
-        return format_gemma_chat_prompt(messages, tools);
-    }
-
-    let is_mistral = l.contains("mistral")
-        || l.contains("ministral")
-        || l.contains("codestral")
-        || l.contains("devstral")
-        || l.contains("magistral")
-        || l.contains("pixtral")
-        || (l.contains("nemo") && !l.contains("nemotron"))
-        || l.contains("[available_tools]")
-        || l.contains("[tool_calls]")
-        || l.contains("[system_prompt]");
-    if is_mistral {
-        return format_mistral_chat_prompt(messages, tools, &l);
+    match detect_prompt_family(&l) {
+        Some(PromptFamily::GptOss) => return format_gptoss_chat_prompt(messages, tools),
+        Some(PromptFamily::Inkling2) => {
+            return format_inkling2_chat_prompt(messages, tools, l.contains("__hypura_no_think__"))
+        }
+        Some(PromptFamily::Qwen) => return format_qwen_chat_prompt(messages, tools, &l),
+        Some(PromptFamily::Nemotron) => return format_nemotron_chat_prompt(messages, tools, &l),
+        Some(PromptFamily::Granite) => return format_granite_chat_prompt(messages, tools),
+        Some(PromptFamily::Glm) => return format_glm_chat_prompt(messages, tools),
+        Some(PromptFamily::Gemma4) => return format_gemma4_chat_prompt(messages, tools),
+        Some(PromptFamily::Gemma) => return format_gemma_chat_prompt(messages, tools),
+        Some(PromptFamily::Mistral) => return format_mistral_chat_prompt(messages, tools, &l),
+        None => {}
     }
 
     let mut prompt = String::new();
@@ -1846,6 +1889,101 @@ fn strip_thought_blocks(text: &str) -> String {
     result
 }
 
+/// Undo the template's attribute escaping (`esc_attr`) and `<|` breaking (`esc`).
+fn unescape_atem(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+        .replace("< |", "<|")
+}
+
+/// Extract `<atem:function_calls>` blocks; returns the calls and the text with
+/// the blocks (and their `<|start|>assistant to=NAME<|message|>` headers) removed.
+fn parse_atem_tool_calls(text: &str) -> (Vec<ToolCall>, String) {
+    const OPEN: &str = "<atem:function_calls>";
+    const CLOSE: &str = "</atem:function_calls>";
+    let mut calls = Vec::new();
+    let mut rest = text.to_string();
+    while let Some(start) = rest.find(OPEN) {
+        let block_end = rest[start..]
+            .find(CLOSE)
+            .map(|i| start + i + CLOSE.len())
+            .unwrap_or(rest.len());
+        let block = rest[start..block_end].to_string();
+
+        let mut cursor = block.as_str();
+        while let Some(i) = cursor.find("<atem:invoke name=\"") {
+            let after = &cursor[i + "<atem:invoke name=\"".len()..];
+            let Some(name_end) = after.find('"') else {
+                break;
+            };
+            let name = unescape_atem(&after[..name_end]);
+            let body_end = after.find("</atem:invoke>").unwrap_or(after.len());
+            let body = &after[name_end..body_end];
+
+            let mut args = serde_json::Map::new();
+            let mut p = body;
+            while let Some(j) = p.find("<atem:parameter name=\"") {
+                let pa = &p[j + "<atem:parameter name=\"".len()..];
+                let Some(k_end) = pa.find('"') else { break };
+                let key = unescape_atem(&pa[..k_end]);
+                let Some(v_start) = pa[k_end..].find('>').map(|x| k_end + x + 1) else {
+                    break;
+                };
+                let v_end = pa[v_start..]
+                    .find("</atem:parameter>")
+                    .map(|x| v_start + x)
+                    .unwrap_or(pa.len());
+                let raw = unescape_atem(&pa[v_start..v_end]);
+                // Numbers, booleans, null, objects and arrays are JSON; anything else a string.
+                let value = serde_json::from_str::<serde_json::Value>(&raw)
+                    .unwrap_or(serde_json::Value::String(raw));
+                args.insert(key, value);
+                p = &pa[v_end..];
+            }
+            calls.push(ToolCall {
+                id: Some(generate_tool_call_id()),
+                call_type: Some("function".into()),
+                function: FunctionCall {
+                    name,
+                    arguments: serde_json::Value::Object(args),
+                },
+            });
+            cursor = &after[body_end..];
+        }
+
+        // Also drop the Harmony header that introduced this call: `to=NAME<|message|>`,
+        // with `<|start|>assistant ` in front unless it was part of the prompt.
+        let header_start = rest[..start]
+            .rfind("to=")
+            .filter(|&h| {
+                let seg = &rest[h..start];
+                seg.trim_end().ends_with("<|message|>")
+                    && !seg.contains("<|eom|>")
+                    && !seg.contains('\n')
+            })
+            .map(|h| {
+                const PRE: &str = "<|start|>assistant ";
+                if rest[..h].ends_with(PRE) {
+                    h - PRE.len()
+                } else {
+                    h
+                }
+            })
+            .unwrap_or(start);
+        let mut remove_end = block_end;
+        for end_tok in ["<|eom|>", "<|eot|>"] {
+            if rest[remove_end..].starts_with(end_tok) {
+                remove_end += end_tok.len();
+            }
+        }
+        rest.replace_range(header_start..remove_end, "");
+    }
+    (calls, rest)
+}
+
 /// Parse tool calls and clean message content from the model's raw generated text.
 pub fn parse_tool_calls(raw_output: &str) -> (String, Option<Vec<ToolCall>>) {
     let mut tool_calls = Vec::new();
@@ -1900,6 +2038,15 @@ pub fn parse_tool_calls(raw_output: &str) -> (String, Option<Vec<ToolCall>>) {
             .replace("<|message_model|>", "")
             .replace("<|content_text|>", "")
             .replace("<|end_message|>", "");
+    }
+
+    // 0c. muse-glimmer `<atem:function_calls>` syntax (rendered by its GGUF template):
+    // `<|start|>assistant to=NAME<|message|><atem:function_calls>\n<atem:invoke name="NAME">\n
+    //  <atem:parameter name="k">v</atem:parameter>\n</atem:invoke>\n</atem:function_calls>`
+    let (atem_calls, after_atem) = parse_atem_tool_calls(&cleaned_text);
+    if !atem_calls.is_empty() {
+        tool_calls.extend(atem_calls);
+        cleaned_text = after_atem;
     }
 
     // 1. Try parsing GPT-OSS / Harmony tool call syntax:
@@ -2812,6 +2959,50 @@ fn strip_channel_tags(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_parse_atem_tool_calls() {
+        let raw =
+            " to=get_weather<|message|><atem:function_calls>\n<atem:invoke name=\"get_weather\">\n\
+                   <atem:parameter name=\"city\">Berlin</atem:parameter>\n\
+                   <atem:parameter name=\"days\">3</atem:parameter>\n\
+                   <atem:parameter name=\"opts\">{\"units\": \"metric\"}</atem:parameter>\n\
+                   </atem:invoke>\n</atem:function_calls><|eot|>";
+        let (content, calls) = parse_tool_calls(raw);
+        let calls = calls.expect("atem tool call");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].function.name, "get_weather");
+        assert_eq!(
+            calls[0].function.arguments,
+            serde_json::json!({"city": "Berlin", "days": 3, "opts": {"units": "metric"}})
+        );
+        assert!(
+            !content.contains("atem") && !content.contains("to=get_weather"),
+            "{content:?}"
+        );
+    }
+
+    #[test]
+    fn test_build_chat_prompt_uses_gguf_template_for_unknown_family() {
+        let msgs = vec![ChatMessage {
+            role: "user".into(),
+            content: "Hi".into(),
+            tool_calls: None,
+            tool_call_id: None,
+            tool_name: None,
+        }];
+        let tmpl = "{%- for m in messages -%}<|start|>{{ m.role }}<|message|>{{ m.content }}<|eot|>{%- endfor -%}\
+                    {%- if add_generation_prompt %}<|start|>assistant{% endif -%}";
+        // Unknown family (muse-glimmer): the model's own template.
+        let hint = format!("muse muse-glimmer-1.5-30b {tmpl}");
+        assert_eq!(
+            build_chat_prompt(&msgs, None, &hint, Some(tmpl), None),
+            "<|start|>user<|message|>Hi<|eot|><|start|>assistant"
+        );
+        // Known family keeps its hand-written format.
+        let qwen = build_chat_prompt(&msgs, None, "qwen3 qwen", Some(tmpl), None);
+        assert!(qwen.contains("<|im_start|>user"), "{qwen}");
+    }
 
     #[test]
     fn test_parse_gptoss_tool_call() {
