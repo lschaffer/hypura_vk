@@ -246,6 +246,8 @@ impl ChatStreamFilter {
             "<turn|>",
             "<|turn|>",
             "<|im_end|>",
+            "<|eot|>",
+            "<|eom|>",
             "<|im_start|>",
             "<|end_of_text|>",
             "<|end_of_turn|>",
@@ -349,6 +351,8 @@ impl ChatStreamFilter {
             "<turn|>",
             "<|turn|>",
             "<|im_end|>",
+            "<|eot|>",
+            "<|eom|>",
             "<|end_of_text|>",
             "<end_of_turn>",
             "<SPECIAL_12>",
@@ -1323,6 +1327,9 @@ mod tests {
             f.push("A GPU is a processor."),
             Some("A GPU is a processor.".into())
         );
+        // The end-of-turn marker never reaches content.
+        assert_eq!(f.push("<|eot|>"), None);
+        assert_eq!(f.finish(), None);
     }
 
     #[test]
