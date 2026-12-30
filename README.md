@@ -41,6 +41,10 @@ Visual C++ runtime; you only need a GPU driver with Vulkan (current NVIDIA,
 AMD and Intel drivers). The tray starts the server on `http://127.0.0.1:8700`
 (OpenAI API at `/v1`, web dashboard at `/dashboard`).
 
+**NVIDIA CUDA:** the downloads are the Vulkan build, which runs on NVIDIA, AMD
+and Intel GPUs. A CUDA build is not shipped; build it from source with
+`HYPURA_GPU_BACKEND=cuda` (tested on Linux — see [CUDA backend](#cuda-backend-nvidia)).
+
 Building the release yourself: `.\packaging\windows\build_windows_release.ps1`
 (needs the Windows SDK, the .NET 10 SDK and the Rust/Vulkan toolchain from
 [Install → Windows](#windows)).
