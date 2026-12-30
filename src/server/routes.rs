@@ -313,6 +313,7 @@ async fn generate_handler(
             sampling: &sampling,
             token_tx,
             telemetry,
+            progress_tx: None,
         };
         let result = crate::compute::inference::generate_from_loaded(&mut model, params);
         match result {
@@ -421,6 +422,7 @@ async fn chat_handler(
             sampling: &sampling,
             token_tx,
             telemetry,
+            progress_tx: None,
         };
         let result = crate::compute::inference::generate_from_loaded(&mut model, params);
         match result {
@@ -726,6 +728,13 @@ async fn v1_chat_completions_handler(
 
     let (token_tx, token_rx) = mpsc::unbounded_channel();
     let (result_tx, result_rx) = oneshot::channel::<GenerationResult>();
+    // Streaming clients get prefill progress chunks (`hypura_status`).
+    let (progress_tx, progress_rx) = if req.stream {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Some(tx), Some(rx))
+    } else {
+        (None, None)
+    };
     let telemetry = state.telemetry.clone();
     let tools_disabled = req
         .tool_choice
@@ -779,6 +788,7 @@ async fn v1_chat_completions_handler(
             sampling: &sampling,
             token_tx,
             telemetry,
+            progress_tx,
         };
         let result = crate::compute::inference::generate_from_loaded(&mut model, params);
         match result {
@@ -793,8 +803,14 @@ async fn v1_chat_completions_handler(
     });
 
     if req.stream {
-        let body =
-            streaming::sse_openai_chat_stream(model_name, token_rx, result_rx, chat_id, created);
+        let body = streaming::sse_openai_chat_stream(
+            model_name,
+            token_rx,
+            progress_rx,
+            result_rx,
+            chat_id,
+            created,
+        );
         (
             StatusCode::OK,
             [
@@ -937,6 +953,7 @@ async fn v1_completions_handler(
             sampling: &sampling,
             token_tx,
             telemetry,
+            progress_tx: None,
         };
         let result = crate::compute::inference::generate_from_loaded(&mut model, params);
         match result {

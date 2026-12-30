@@ -101,6 +101,51 @@ pub fn should_op_offload_partial(hw: &HardwareProfile, metadata: &ModelMetadata)
         && !is_linear_attn_hybrid(&metadata.architecture)
 }
 
+/// Prompt prefill progress streamed to the client during long prompt evaluations
+/// so it can show progress instead of silence (same shape as upstream Hypura's
+/// `hypura_status`). `phase`: `"cache_hit"`, `"prefill"`, or `"prefill_done"`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrefillProgress {
+    pub phase: String,
+    pub processed_tokens: usize,
+    pub total_tokens: usize,
+    pub reused_tokens: usize,
+    pub percent: f64,
+    pub tok_per_sec: f64,
+    pub elapsed_secs: f64,
+    pub eta_secs: f64,
+}
+
+impl PrefillProgress {
+    fn new(phase: &str, processed: usize, total: usize, reused: usize, started: Instant) -> Self {
+        let elapsed = started.elapsed().as_secs_f64();
+        let tok_per_sec = if elapsed > 0.0 {
+            processed as f64 / elapsed
+        } else {
+            0.0
+        };
+        let eta = if tok_per_sec > 0.0 {
+            total.saturating_sub(processed) as f64 / tok_per_sec
+        } else {
+            0.0
+        };
+        Self {
+            phase: phase.into(),
+            processed_tokens: processed,
+            total_tokens: total,
+            reused_tokens: reused,
+            percent: if total > 0 {
+                processed as f64 / total as f64 * 100.0
+            } else {
+                100.0
+            },
+            tok_per_sec,
+            elapsed_secs: elapsed,
+            eta_secs: eta,
+        }
+    }
+}
+
 /// Result returned after generation completes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenerationResult {
@@ -410,6 +455,8 @@ pub struct GenerateFromLoadedParams<'a> {
     pub sampling: &'a SamplingParams,
     pub token_tx: mpsc::UnboundedSender<GeneratedToken>,
     pub telemetry: Arc<TelemetryEmitter>,
+    /// Per-request prefill progress for streaming clients (`None` = not wanted).
+    pub progress_tx: Option<mpsc::UnboundedSender<PrefillProgress>>,
 }
 
 /// Load a model once for repeated generation (server use case).
@@ -976,7 +1023,13 @@ pub fn generate_from_loaded(
         sampling,
         token_tx,
         telemetry,
+        progress_tx,
     } = params;
+    let send_progress = |p: PrefillProgress| {
+        if let Some(tx) = &progress_tx {
+            let _ = tx.send(p);
+        }
+    };
 
     if token_tx.is_closed() {
         anyhow::bail!("Generation cancelled: client disconnected before start");
@@ -1169,6 +1222,22 @@ pub fn generate_from_loaded(
 
     let _progress = telemetry.begin_request(tokens_to_decode as u32, reused_len as u32);
     let prompt_start = Instant::now();
+    if reused_len > 0 {
+        send_progress(PrefillProgress::new(
+            "cache_hit",
+            0,
+            tokens_to_decode,
+            reused_len,
+            prompt_start,
+        ));
+    }
+    send_progress(PrefillProgress::new(
+        "prefill",
+        0,
+        tokens_to_decode,
+        reused_len,
+        prompt_start,
+    ));
     let batch_size = n_batch as usize;
     let mut prefill_err: Option<anyhow::Error> = None;
     {
@@ -1187,6 +1256,15 @@ pub fn generate_from_loaded(
             session.tokens.extend_from_slice(chunk);
             decoded_so_far += chunk.len();
             telemetry.set_prefill_done(decoded_so_far as u32);
+            if decoded_so_far < tokens_to_decode {
+                send_progress(PrefillProgress::new(
+                    "prefill",
+                    decoded_so_far,
+                    tokens_to_decode,
+                    reused_len,
+                    prompt_start,
+                ));
+            }
             if tokens_to_decode > batch_size {
                 let chunk_secs = chunk_start.elapsed().as_secs_f64().max(1e-6);
                 let total_secs = prompt_start.elapsed().as_secs_f64().max(1e-6);
@@ -1275,6 +1353,15 @@ pub fn generate_from_loaded(
     } else {
         0.0
     };
+    send_progress(PrefillProgress::new(
+        "prefill_done",
+        tokens_to_decode,
+        tokens_to_decode,
+        reused_len,
+        prompt_start,
+    ));
+    // Close the channel so the stream stops waiting for progress.
+    drop(progress_tx);
     tracing::info!(
         "Prompt prefill complete: {} tokens in {:.2}s ({:.1} tok/s); starting token generation (max_tokens={})...",
         tokens_to_decode,
