@@ -471,8 +471,9 @@ impl ChatStreamFilter {
                     return None;
                 }
 
-                // Confirmed prose: transition to StreamingProse and run mid-stream tail check
-                let initial = std::mem::take(&mut self.buffer);
+                // Confirmed prose: transition to StreamingProse and run mid-stream tail check.
+                // Leading whitespace (e.g. the blank line after `</think>`) is dropped.
+                let initial = std::mem::take(&mut self.buffer).trim_start().to_string();
                 self.state = StreamFilterState::StreamingProse;
                 self.push(&initial)
             }
@@ -1301,6 +1302,16 @@ mod tests {
             Some("Paris is the capital.".into())
         );
         assert_eq!(f.take_reasoning(), None);
+    }
+
+    #[test]
+    fn test_chat_stream_filter_trims_blank_lines_after_thinking() {
+        // Tokens split as `</think>`, `\n\n`, `391` (qwen4).
+        let mut f = ChatStreamFilter::new();
+        assert_eq!(f.push("<think>\n17*23=391\n</think>"), None);
+        assert_eq!(f.push("\n\n"), None);
+        assert_eq!(f.push("391"), Some("391".into()));
+        assert_eq!(f.finish(), None);
     }
 
     #[test]
