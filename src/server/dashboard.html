@@ -208,7 +208,7 @@ async function refreshStatus() {
     return;
   }
   const model = s.loaded_model;
-  $("d-model").textContent = model || "(none, loads on first request)";
+  $("d-model").textContent = s.loading ? "Loading model…" : model || "(none, loads on first request)";
   $("d-arch").textContent = s.architecture || "—";
   $("d-mode").textContent = s.inference_mode || "—";
   $("d-ctx").textContent = s.context_size ? s.context_size.toLocaleString() + " tokens" : "—";

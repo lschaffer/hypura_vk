@@ -1079,7 +1079,21 @@ fn record_perf(manager: &std::sync::Mutex<ModelManager>, r: &GenerationResult) {
 /// fork addition so the dashboard can show decoding of a long reply.
 async fn hypura_status_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     let progress = state.telemetry.progress();
-    let mgr = state.manager.lock().unwrap();
+    // The manager is locked for the whole duration of a model load (a minute or
+    // more for large models); answer right away instead of queuing dashboard polls.
+    let mgr = match state.manager.try_lock() {
+        Ok(mgr) => mgr,
+        Err(std::sync::TryLockError::WouldBlock) => {
+            return Json(serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "loading": true,
+                "loaded_model": serde_json::Value::Null,
+                "prefill_progress": progress.prefill_json(),
+                "generation_progress": progress.generation_json(),
+            }));
+        }
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+    };
     let last_tok_per_sec = mgr.last_gen_tok_per_sec;
     let last_prefill_tok_per_sec = mgr.last_prefill_tok_per_sec;
     if let Some(ref active) = mgr.active_model {

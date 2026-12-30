@@ -104,7 +104,8 @@ public partial class MainWindow : Window
     {
         const string none = "—";
         var model = Json.Str(s?["loaded_model"]);
-        ModelText.Text = s == null ? none : model ?? "(none, loads on first request)";
+        var loading = s?["loading"] is JsonValue lv && lv.TryGetValue<bool>(out var isLoading) && isLoading;
+        ModelText.Text = s == null ? none : loading ? "Loading model…" : model ?? "(none, loads on first request)";
         ArchText.Text = Json.Str(s?["architecture"]) ?? none;
         ModeText.Text = Json.Str(s?["inference_mode"]) ?? none;
         CtxText.Text = Json.Num(s?["context_size"]) is { } ctx ? $"{ctx:N0} tokens" : none;
