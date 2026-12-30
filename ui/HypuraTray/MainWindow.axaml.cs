@@ -195,6 +195,18 @@ public partial class MainWindow : Window
 
     void OnOpenLog(object? sender, RoutedEventArgs e) => _app.ShowLogWindow();
 
+    void OnOpenWebDashboard(object? sender, RoutedEventArgs e)
+    {
+        if (!ServerReachable)
+        {
+            DashboardMessage.Text = "Server is not running.";
+            return;
+        }
+        _app.OpenWebDashboard();
+    }
+
+    public void ShowSettingsMessage(string text) => SettingsMessage.Text = text;
+
     // ---- Models & profiles -------------------------------------------------
 
     async void OnRefreshModels(object? sender, RoutedEventArgs e) => await RefreshModelsAsync();
@@ -349,7 +361,10 @@ public partial class MainWindow : Window
         {
             await _app.ApplySettingsAsync(s);
             _modelsLoaded = false;
-            SettingsMessage.Text = _app.Server.LastError ?? "Saved. Server restarted.";
+            SettingsMessage.Text = _app.Server.LastError
+                ?? (TraySettings.IsBrowserBlockedPort(s.Port)
+                    ? $"Saved. Server restarted. Note: browsers block port {s.Port}, so the web dashboard can't be opened on it."
+                    : "Saved. Server restarted. Update your clients if the port changed.");
         }
         catch (Exception ex)
         {

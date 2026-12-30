@@ -70,7 +70,10 @@ generation and **~2,800–3,200 tok/s** prefill, driving the CumulusAI agent app
   with `/api/hypura/{load,settings,logs}`. Status answers immediately while a
   model loads; tier bars show where llama.cpp actually put the weights.
 - **Windows tray:** live log window (auto-scroll, clear, copy, keep on top)
-  replaces opening Notepad; dashboard shows in-flight progress.
+  replaces opening Notepad; dashboard shows in-flight progress; **Open Web
+  Dashboard** (tray menu + dashboard button), with a hint when the port is one
+  browsers block. Default port **6000 → 8700** for new installs (browsers
+  refuse 6000; 8600 is left to `pod_tunnel.ps1`); saved settings keep their port.
 - **Pod tooling:** `scripts/start_hypura.sh` (start/stop/status/log on a pod)
   and `scripts/pod_tunnel.ps1` (SSH tunnel on port 8600 with auto-reconnect —
   Chrome blocks port 6000).

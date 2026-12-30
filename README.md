@@ -187,8 +187,11 @@ hypura serve ./model.gguf
 ### Windows tray app (preview)
 
 `ui/HypuraTray` is a small Avalonia (.NET 10) tray app that starts
-`hypura serve` on port 6000 and shows a dashboard, a models/profile editor and
-settings. It uses `hypura.exe` next to itself, else the repo's
+`hypura serve` on port 8700 (configurable in Settings) and shows a dashboard,
+a models/profile editor, settings, a live log window, and **Open Web Dashboard**
+(tray menu and dashboard button). Installs from before this change keep their
+saved port; if it is 6000, switch to another one in Settings so a browser can
+open the web dashboard. It uses `hypura.exe` next to itself, else the repo's
 `target\release\hypura.exe`. Models are read from the folder chosen in
 Settings, or from `models\` next to `hypura.exe` if none is set
 (`~/.ollama/models` is always scanned too).
@@ -206,8 +209,9 @@ generation progress, GPU/RAM/NVMe placement), load/unload, per-model profiles
 (context, KV quantization, reasoning effort, sampling defaults), runtime
 settings and a live log. It is part of the binary; nothing to install.
 
-> Chrome blocks port 6000 (`ERR_UNSAFE_PORT`). Serve or tunnel the dashboard
-> on another port, e.g. `http://127.0.0.1:8600/dashboard`.
+> Browsers (Chrome, Edge, Firefox) block port 6000 (`ERR_UNSAFE_PORT`). Serve or
+> tunnel the dashboard on another port, e.g. `http://127.0.0.1:8700/dashboard`
+> (tray default) or `http://127.0.0.1:8600/dashboard` (`pod_tunnel.ps1`).
 
 ### Running on a rented GPU (RunPod, Vast.ai)
 

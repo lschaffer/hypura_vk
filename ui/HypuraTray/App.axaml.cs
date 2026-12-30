@@ -85,6 +85,8 @@ public partial class App : Application
         copyUrl.Click += (_, _) => CopyToClipboard(Client.BaseUrl);
         var openLog = new NativeMenuItem("Log Window…");
         openLog.Click += (_, _) => ShowLogWindow();
+        var webDashboard = new NativeMenuItem("Open Web Dashboard");
+        webDashboard.Click += (_, _) => OpenWebDashboard();
         var quit = new NativeMenuItem("Quit Hypura");
         quit.Click += (_, _) => Quit();
 
@@ -93,7 +95,7 @@ public partial class App : Application
                  {
                      _statusItem, new NativeMenuItemSeparator(), dashboard, settings,
                      new NativeMenuItemSeparator(), _startItem, _stopItem, _restartItem,
-                     new NativeMenuItemSeparator(), copyUrl, openLog,
+                     new NativeMenuItemSeparator(), webDashboard, copyUrl, openLog,
                      new NativeMenuItemSeparator(), quit,
                  })
             menu.Items.Add(item);
@@ -186,6 +188,25 @@ public partial class App : Application
         if (_window.WindowState == WindowState.Minimized)
             _window.WindowState = WindowState.Normal;
         _window.Activate();
+    }
+
+    /// <summary>
+    /// Open the server's web dashboard in the default browser. Returns an error
+    /// message instead when the port is one browsers refuse (e.g. 6000).
+    /// </summary>
+    public string? OpenWebDashboard()
+    {
+        if (TraySettings.IsBrowserBlockedPort(Client.Port))
+        {
+            var msg = $"Browsers block port {Client.Port} (ERR_UNSAFE_PORT). " +
+                      "Choose another port in Settings, e.g. 8700, to use the web dashboard.";
+            // From the tray menu there is no window to show the message in yet.
+            ShowWindow(MainWindow.SettingsTab);
+            _window?.ShowSettingsMessage(msg);
+            return msg;
+        }
+        Process.Start(new ProcessStartInfo(Client.BaseUrl + "/dashboard") { UseShellExecute = true });
+        return null;
     }
 
     /// <summary>Show the live log window (one instance; recreated after it is closed).</summary>
