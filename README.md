@@ -134,8 +134,8 @@ Hypura builds from source with Cargo. You'll need Rust 1.75+ and CMake (for the 
 - A Vulkan-capable GPU driver (NVIDIA/AMD/Intel)
 
 ```powershell
-git clone --recurse-submodules https://github.com/t8/hypura.git
-cd hypura
+git clone --recurse-submodules https://github.com/lschaffer/hypura_vk.git
+cd hypura_vk
 cargo build --release
 ```
 
@@ -157,8 +157,8 @@ sudo apt-get install build-essential cmake ninja-build pkg-config libclang-dev \
 ```
 
 ```sh
-git clone --recurse-submodules https://github.com/t8/hypura.git
-cd hypura
+git clone --recurse-submodules https://github.com/lschaffer/hypura_vk.git
+cd hypura_vk
 cargo build --release
 ```
 
@@ -414,7 +414,7 @@ The only writes Hypura performs are negligible: benchmark result JSON files (~KB
 
 ## License
 
-MIT
+[MIT](LICENSE) — original Hypura © Tate Berenbaum ([t8/hypura](https://github.com/t8/hypura)); Windows/Linux Vulkan & CUDA port © Laszlo Schäffer.
 
 ## Ethics
 
