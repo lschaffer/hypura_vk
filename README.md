@@ -9,7 +9,7 @@
 ```
 
 Hypura is a storage-tier-aware LLM inference scheduler for Windows and Linux.
-It places model tensors across GPU (Vulkan), RAM, and NVMe tiers based on access
+It places model tensors across GPU (Vulkan or CUDA), RAM, and NVMe tiers based on access
 patterns, bandwidth costs, and hardware capabilities — enabling models
 that exceed physical memory to run without crashing the system.
 
@@ -63,12 +63,28 @@ All benchmarks on **M1 Max, 32 GB unified memory, ~5.1 GB/s NVMe sequential read
 | Mixtral 8x7B Q5_K_M | 30.9 GB | 1.1 GB | 29.8 GB | expert-streaming | **2.2 tok/s** | **OOM** | All layers on GPU; 99.5% cache hit rate |
 | Llama 3.3 70B Q4_K_M | 39.6 GB | 7.8 GB | 31.8 GB | dense-FFN-streaming | **0.3 tok/s** | **OOM** | All layers on GPU; dynamic 24-slot pool, 7-layer prefetch |
 
+### Linux + CUDA (RunPod, RTX PRO 6000 Blackwell MIG 1g.24gb)
+
+Rented GPU pod: one 24 GB MIG slice of an RTX PRO 6000 Blackwell (~¼ of the
+card's memory bandwidth), 28 GB RAM / 6 vCPU container, CUDA 13.2 build
+(`HYPURA_GPU_BACKEND=cuda`), 64K context.
+
+| Model | Size | GPU | RAM | Mode | Generation | Prefill | Notes |
+|---|---|---|---|---|---|---|---|
+| Qwen 4 35B-A3B Q4_K_M | 33.6 GB | 19.7 GB | 13.4 GB | sparse MoE mmap | **88–90 tok/s** | **~2,800–3,200 tok/s** | All 42 layers on GPU; per-layer embedding tables stay in RAM |
+| muse-glimmer 1.5 30B | 15.7 GB | 15.7 GB | — | full-resident | **~24 tok/s** | — | Dense; uses its own GGUF chat template |
+
+![CumulusAI (Windows) generating an HTML station report with Qwen 4 35B-A3B served by Hypura on a RunPod CUDA pod; Hypura web dashboard on the right](docs/images/hypura_vk_qwen4_runpod_24g_cuda.png)
+
+*CumulusAI (Windows) calls tools and renders a station-status report with Qwen 4 35B-A3B running in Hypura on the pod (reached through an SSH tunnel); right: Hypura's web dashboard.*
+
 **Key takeaway:** For models that fit in memory, Hypura adds zero overhead. For models that don't fit, Hypura is the difference between "runs" and "crashes." Expert-streaming on Mixtral achieves usable interactive speeds by keeping only non-expert tensors on GPU and exploiting MoE sparsity (only 2/8 experts fire per token). Dense FFN-streaming extends this to non-MoE models like Llama 70B. Pool sizes and prefetch depth scale automatically with available memory.
 
 ## 🎬 Real-World Agent Demos & Workflows
 
 Hypura has been verified in production agentic workflows (retrieving and analyzing live weather station telemetry and executing multi-turn tool calls):
 
+- 📺 **[CumulusAI + Hypura: Qwen 4 35B on a 24 GB CUDA GPU (RunPod) Builds AI Station Reports](https://youtu.be/9K1WtFl19i4)** — The CumulusAI agent app (Windows) uses Qwen 4 35B-A3B on a rented RTX PRO 6000 MIG 24 GB slice (CUDA) to find the lowest temperature and build last-update statistics as HTML reports.
 - 📺 **[CumulusAI + Hypura: Gemma 4 26B Checks Datalogger Flash Space](https://youtu.be/6BRQYrkONqg)** — Live diagnostic check of remote meteorological station storage via cloud API.
 - 📺 **[CumulusAI + Hypura: Run an Oversized Qwen 3.8 27B on Mac mini M4 Pro](https://youtu.be/brzBlL2LutQ)** — Multi-station telemetry queries, temperature filtering, reasoning, and chart formatting on 24GB Unified RAM.
 - 📺 **[Tealkit + Hypura: Cross-Platform Native Agent Workflow](https://youtu.be/i28xrFum3KM)** — Windows 11 client orchestrating multi-step agent actions over LAN to a Hypura inference server.
@@ -77,7 +93,7 @@ See **[docs/REAL_WORLD_TESTS.md](docs/REAL_WORLD_TESTS.md)** for detailed model 
 
 ## Install
 
-Hypura builds from source with Cargo. You'll need Rust 1.75+ and CMake (for the vendored llama.cpp). The GPU backend is **Vulkan** on every platform.
+Hypura builds from source with Cargo. You'll need Rust 1.75+ and CMake (for the vendored llama.cpp). The default GPU backend is **Vulkan** on every platform; NVIDIA machines can build with **CUDA** instead (see [CUDA backend](#cuda-backend-nvidia)).
 
 ### Windows
 
@@ -182,6 +198,37 @@ cargo build --release
 dotnet run -c Release --project ui/HypuraTray
 ```
 
+### Web dashboard
+
+`hypura serve` also serves a browser UI at **`/dashboard`** with the tray
+app's functions: live status (model, mode, context, GPU layers, prefill and
+generation progress, GPU/RAM/NVMe placement), load/unload, per-model profiles
+(context, KV quantization, reasoning effort, sampling defaults), runtime
+settings and a live log. It is part of the binary; nothing to install.
+
+> Chrome blocks port 6000 (`ERR_UNSAFE_PORT`). Serve or tunnel the dashboard
+> on another port, e.g. `http://127.0.0.1:8600/dashboard`.
+
+### Running on a rented GPU (RunPod, Vast.ai)
+
+```sh
+# on the pod (Ubuntu 24.04; CUDA image, or Vulkan with NVIDIA_DRIVER_CAPABILITIES=all)
+git clone --recurse-submodules https://github.com/lschaffer/hypura_vk.git
+cd hypura_vk && HYPURA_GPU_BACKEND=cuda bash scripts/linux_setup.sh
+cp target/release/hypura scripts/start_hypura.sh /workspace/bin/
+/workspace/bin/start_hypura.sh start qwen4      # start | stop | restart | status | log
+```
+
+```powershell
+# on Windows: SSH tunnel with auto-reconnect, opens the dashboard
+.\scripts\pod_tunnel.ps1 -PodHost <pod-ip> -SshPort <ssh-port>
+# clients then use http://127.0.0.1:8600/v1
+```
+
+The server binds to `127.0.0.1` and has no authentication — reach it through
+the SSH tunnel rather than exposing the port. Keep models on the pod's local
+disk where possible; RunPod network volumes are much slower for NVMe tiering.
+
 ### Supported API Endpoints
 
 | Endpoint | Standard | Description |
@@ -198,6 +245,10 @@ dotnet run -c Release --project ui/HypuraTray
 | `POST /api/chat` | Ollama | Chat completion (streaming NDJSON or single response) |
 | `GET /api/hypura/status` | Hypura | Loaded model, tier placement (GPU/RAM/NVMe bytes), GPU layers, last gen/prefill tok/s, expert cache hit rate |
 | `POST /api/hypura/unload` | Hypura | Unload the active model now (409 while a request is running) |
+| `POST /api/hypura/load` | Hypura | Load / switch to a model (409 while a request is running) |
+| `GET/PUT /api/hypura/settings` | Hypura | Runtime defaults: context, KV quantization, idle timeout |
+| `GET/DELETE /api/hypura/logs` | Hypura | Live log buffer (`?since=N`) for the dashboard |
+| `GET /dashboard` | Hypura | Web dashboard |
 | `GET/POST/DELETE /api/hypura/profiles` | Hypura | Per-model defaults (`context_size`, `kv_quant`, `reasoning_effort`) stored in `~/.hypura/profiles.json` (override with `HYPURA_PROFILES_PATH`) |
 
 ---
@@ -279,6 +330,17 @@ Options:
 Sliding-window attention models (e.g. Gemma 4) use a compact SWA KV cache
 sized to the window rather than the full context. Set `HYPURA_SWA_FULL=1` to
 allocate full-context SWA buffers instead.
+
+Environment variables:
+
+| Variable | Effect |
+|---|---|
+| `HYPURA_REASONING_BUDGET` | Max thinking tokens before Hypura closes the model's reasoning block so it answers (`0` = unlimited). Default: from reasoning effort (low 1024, medium 4096, high 16384), else half of `max_tokens` |
+| `HYPURA_STREAM_REASONING=0` | Hide the model's thinking instead of streaming it as `reasoning_content` |
+| `HYPURA_STREAM_PREFILL_REASONING=0` | Send prefill progress only as `hypura_status`, not as readable `reasoning_content` lines |
+| `HYPURA_CHAT_TEMPLATE` | `gguf`: always render the model's own GGUF chat template; `builtin`: never (default: GGUF template only for model families without a built-in format) |
+| `HYPURA_THREADS` | CPU threads (default: physical cores, capped by the container CPU quota) |
+| `HYPURA_OP_OFFLOAD=1` | Experimental: offload prefill matmuls of CPU-resident layers to a discrete GPU |
 
 ## Architecture
 

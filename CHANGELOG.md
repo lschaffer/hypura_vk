@@ -6,6 +6,75 @@ All notable changes to the **Hypura** project are documented in this file.
 
 ## [Unreleased]
 
+### 🐧 Linux, CUDA & rented GPUs — Qwen 4 at 90 tok/s on a 24 GB MIG slice
+
+Validated on a RunPod RTX PRO 6000 Blackwell MIG 1g.24gb pod (CUDA 13.2):
+Qwen 4 35B-A3B Q4_K_M runs with all 42 layers on the GPU at **88–90 tok/s**
+generation and **~2,800–3,200 tok/s** prefill, driving the CumulusAI agent app
+(Windows) through an SSH tunnel. Demo: <https://youtu.be/9K1WtFl19i4>.
+
+#### Build & platforms
+
+- **Linux build** fixed and documented: link `libstdc++` (not `libc++`) on
+  Linux; Ubuntu 24.04 package list (`glslc`, `spirv-headers`);
+  `scripts/linux_setup.sh` installs deps + Rust, checks Vulkan/CUDA and builds.
+- **Optional CUDA backend:** `HYPURA_GPU_BACKEND=cuda` (default arch `native`,
+  `CMAKE_CUDA_ARCHITECTURES` overrides). Works on MIG slices, which do not
+  support Vulkan.
+- **llama.cpp 38b9cad71 → 80d05b1e6** (same as upstream Hypura 0.3.8): Qwen 4
+  (`qwen4exp` graph, `qwen4` pre-tokenizer). The new Vulkan backend's runtime
+  shader codegen needs `shaderc_combined`, now linked when built.
+- **Containers:** RAM and CPU limits come from cgroups (a 31 GB / 6.8-CPU pod
+  was profiled as 1 TB / 256 cores); `cmake --build` gets an explicit job count
+  (it ran ~100 nvcc jobs and the OOM killer took down the server).
+- **Threads** default to physical cores (all logical CPUs: 0.3 vs 20 tok/s in
+  WSL2); `HYPURA_THREADS` overrides.
+
+#### Placement & performance
+
+- GPU budget reserves the real sliding-window KV size (Gemma 3/4) and scales
+  the runtime reserve with VRAM on discrete cards (8%, ≥1.5 GB; was a fixed
+  3.8 GB that left 4.7 GB of a 24 GB card idle).
+- Hybrid recurrent / linear-attention models detected from GGUF metadata
+  (`full_attention_interval`, `recurrent_layers`, `ssm.*`) instead of a name
+  list. Qwen 4: 40 → 42 GPU layers incl. `output.weight`; **51 → 90 tok/s**
+  generation, **765 → 3,200 tok/s** prefill.
+- Experimental `HYPURA_OP_OFFLOAD=1` (prefill op-offload on discrete GPUs).
+
+#### Chat, reasoning & sampling
+
+- **Model-embedded chat templates:** families without a built-in prompt format
+  render the GGUF `tokenizer.chat_template` with minijinja (fixes
+  muse-glimmer); `<atem:function_calls>` tool calls are parsed.
+  `HYPURA_CHAT_TEMPLATE=gguf|builtin`.
+- **Thinking as `reasoning_content`** (streamed and non-streamed); unclosed
+  thinking never leaks into `content`; Harmony `to=self … <|eom|>` recognised.
+- **Thinking budget:** when the model has thought for the budget, Hypura closes
+  its reasoning block so it answers (qwen4 had spent all 8,092 `max_tokens`
+  thinking on a 46K-token tool result and returned nothing).
+  `HYPURA_REASONING_BUDGET`, or reasoning effort low/medium/high.
+- **Prefill progress in the SSE stream** in upstream's format
+  (`[Hypura] Prefill: …` as `reasoning_content` + `hypura_status`).
+- **UTF-8 fix:** emoji split across tokens were decoded piece by piece and
+  became `�`; pieces are now reassembled. A stream-filter panic on emoji near a
+  tag boundary (which silently ended streams) is fixed.
+- **Sampling:** `presence_penalty` / `frequency_penalty` follow OpenAI
+  semantics (presence was misused as `repeat_penalty`); `repeat_penalty`
+  defaults to 1.0 (was 1.1, damaging tables/JSON); requests may send `top_k`,
+  `min_p`, `repeat_penalty`; profiles hold per-model sampling defaults.
+
+#### Server & UI
+
+- **Web dashboard** at `/dashboard` (status with live prefill/generation
+  progress, load/unload, profiles incl. sampling, runtime settings, live log),
+  with `/api/hypura/{load,settings,logs}`. Status answers immediately while a
+  model loads; tier bars show where llama.cpp actually put the weights.
+- **Windows tray:** live log window (auto-scroll, clear, copy, keep on top)
+  replaces opening Notepad; dashboard shows in-flight progress.
+- **Pod tooling:** `scripts/start_hypura.sh` (start/stop/status/log on a pod)
+  and `scripts/pod_tunnel.ps1` (SSH tunnel on port 8600 with auto-reconnect —
+  Chrome blocks port 6000).
+
 ### 🪟 Windows/Vulkan Port — Milestone 2, Tray App & Upstream Sync
 
 #### Upstream 0.2.8 → 0.3.8 sync, steps 1–2 (see `docs/UPSTREAM_SYNC.md`)
