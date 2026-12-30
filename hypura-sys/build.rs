@@ -159,11 +159,19 @@ fn main() {
         .arg("-DLLAMA_CURL=OFF")
         .arg(format!(
             "-DGGML_VULKAN={}",
-            if backend == GpuBackend::Vulkan { "ON" } else { "OFF" }
+            if backend == GpuBackend::Vulkan {
+                "ON"
+            } else {
+                "OFF"
+            }
         ))
         .arg(format!(
             "-DGGML_CUDA={}",
-            if backend == GpuBackend::Cuda { "ON" } else { "OFF" }
+            if backend == GpuBackend::Cuda {
+                "ON"
+            } else {
+                "OFF"
+            }
         ))
         .arg("-DGGML_CPU=ON")
         .arg("-DGGML_NATIVE=OFF")
@@ -209,9 +217,11 @@ fn main() {
         let archs = env::var("CMAKE_CUDA_ARCHITECTURES").unwrap_or_else(|_| "native".into());
         configure.arg(format!("-DCMAKE_CUDA_ARCHITECTURES={archs}"));
         if let Some(root) = cuda_root() {
-            let nvcc = root
-                .join("bin")
-                .join(if target_os == "windows" { "nvcc.exe" } else { "nvcc" });
+            let nvcc = root.join("bin").join(if target_os == "windows" {
+                "nvcc.exe"
+            } else {
+                "nvcc"
+            });
             if nvcc.is_file() {
                 configure.arg(format!("-DCMAKE_CUDA_COMPILER={}", nvcc.display()));
             }
@@ -232,7 +242,11 @@ fn main() {
         .filter(|j| j.parse::<u32>().is_ok_and(|n| n > 0))
         .unwrap_or_else(|| "4".into());
     let mut build = Command::new("cmake");
-    build.arg("--build").arg(&build_dir).arg("--parallel").arg(&jobs);
+    build
+        .arg("--build")
+        .arg(&build_dir)
+        .arg("--parallel")
+        .arg(&jobs);
     run_or_fail(&mut build);
 
     let mut lib_dirs: Vec<PathBuf> = Vec::new();

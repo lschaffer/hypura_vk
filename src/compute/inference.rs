@@ -1845,6 +1845,7 @@ pub fn generate_with_nvme_scheduling(
                 sampling: &config.sampling,
                 token_tx,
                 telemetry,
+                progress_tx: None,
             },
         );
     }
