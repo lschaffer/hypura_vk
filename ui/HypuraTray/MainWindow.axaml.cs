@@ -243,7 +243,12 @@ public partial class MainWindow : Window
     {
         if (ModelsList.SelectedItem is not string model)
             return;
-        var body = new JsonObject { ["model"] = model };
+        // Start from the stored profile so fields this window doesn't edit
+        // (e.g. sampling defaults set in the web dashboard) are kept.
+        var body = _profiles[model]?.DeepClone() as JsonObject ?? new JsonObject();
+        foreach (var key in new[] { "context_size", "kv_quant", "reasoning_effort" })
+            body.Remove(key);
+        body["model"] = model;
         var ctxText = ProfileCtxBox.Text?.Trim();
         if (!string.IsNullOrEmpty(ctxText))
         {

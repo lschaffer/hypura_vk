@@ -42,6 +42,9 @@
   #modelList li.sel { background: #26324a; }
   #modelList .tag { color: var(--muted); font-size: 12px; }
   label { display: block; color: var(--muted); margin: 10px 0 4px; }
+  .sampling { display: grid; grid-template-columns: repeat(3, minmax(110px, 1fr)); gap: 0 12px; max-width: 480px; }
+  .sampling label { margin: 6px 0 0; font-size: 13px; }
+  .sampling input { width: 100%; margin-top: 3px; }
   .form input, .form select { width: 100%; max-width: 360px; }
   #log { background: #0f1115; border: 1px solid var(--border); border-radius: 6px; height: 65vh; overflow: auto; margin: 0; padding: 10px 12px; font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre; color: #cfe0cf; }
   .hint { color: var(--muted); font-size: 12px; }
@@ -99,8 +102,18 @@
         <input id="p-ctx" placeholder="e.g. 16384" inputmode="numeric">
         <label>KV cache quantization</label>
         <select id="p-kv"><option>auto</option><option>f16</option><option>q8_0</option><option>q4_0</option></select>
-        <label>Reasoning effort</label>
-        <select id="p-effort"><option>default</option><option>off</option><option>low</option><option>medium</option><option>high</option></select>
+        <label>Reasoning effort (thinking budget: low 1024, medium 4096, high 16384 tokens; default ½ of max_tokens)</label>
+        <select id="p-effort"><option>default</option><option>off</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select>
+        <h2>Sampling defaults <span class="hint">(empty = server default; a value sent by the client wins)</span></h2>
+        <div class="sampling">
+          <label>temperature<input id="p-temperature" placeholder="0.8" inputmode="decimal"></label>
+          <label>top_p<input id="p-top_p" placeholder="0.9" inputmode="decimal"></label>
+          <label>top_k<input id="p-top_k" placeholder="40" inputmode="numeric"></label>
+          <label>min_p<input id="p-min_p" placeholder="0.05" inputmode="decimal"></label>
+          <label>presence_penalty<input id="p-presence_penalty" placeholder="0" inputmode="decimal"></label>
+          <label>repeat_penalty<input id="p-repeat_penalty" placeholder="1.0" inputmode="decimal"></label>
+        </div>
+        <p class="hint">Use the model card's recommended values, e.g. qwen4 (Ollama): temperature 1.0, top_p 0.95, top_k 20, min_p 0.</p>
         <div class="row">
           <button class="btn primary" id="p-save" disabled>Save profile</button>
           <button class="btn" id="p-delete" disabled>Delete profile</button>
@@ -282,12 +295,15 @@ function fillLoadSelect() {
   if (modelNames.includes(cur)) sel.value = cur;
 }
 
+const SAMPLING_FIELDS = ["temperature", "top_p", "top_k", "min_p", "presence_penalty", "repeat_penalty"];
+
 function showProfile(name) {
   const p = name ? profiles[name] : null;
   $("p-title").textContent = !name ? "Select a model" : p ? name : `${name} (no profile)`;
   $("p-ctx").value = p && p.context_size ? p.context_size : "";
   $("p-kv").value = (p && p.kv_quant) || "auto";
   $("p-effort").value = (p && p.reasoning_effort) || "default";
+  for (const f of SAMPLING_FIELDS) $("p-" + f).value = p && p[f] != null ? p[f] : "";
   $("p-save").disabled = $("p-load").disabled = !name;
   $("p-delete").disabled = !p;
 }
@@ -295,7 +311,9 @@ function showProfile(name) {
 $("m-refresh").addEventListener("click", loadModels);
 $("p-save").addEventListener("click", async () => {
   if (!selected) return;
-  const body = { model: selected };
+  // Keep fields this form doesn't edit (e.g. mmproj_path).
+  const body = { ...(profiles[selected] || {}), model: selected };
+  for (const f of ["context_size", "kv_quant", "reasoning_effort", ...SAMPLING_FIELDS]) delete body[f];
   const ctx = $("p-ctx").value.trim();
   if (ctx) {
     if (!/^\d+$/.test(ctx) || +ctx < 256) return setMsg($("p-msg"), "Context size must be a whole number ≥ 256.", true);
@@ -303,6 +321,12 @@ $("p-save").addEventListener("click", async () => {
   }
   if ($("p-kv").value !== "auto") body.kv_quant = $("p-kv").value;
   if ($("p-effort").value !== "default") body.reasoning_effort = $("p-effort").value;
+  for (const f of SAMPLING_FIELDS) {
+    const v = $("p-" + f).value.trim().replace(",", ".");
+    if (!v) continue;
+    if (!/^-?\d+(\.\d+)?$/.test(v)) return setMsg($("p-msg"), `${f} must be a number.`, true);
+    body[f] = f === "top_k" ? parseInt(v, 10) : parseFloat(v);
+  }
   try {
     await api("/api/hypura/profiles", { method: "POST", body });
     setMsg($("p-msg"), Object.keys(body).length === 1 ? `Profile for ${selected} cleared.` : `Profile for ${selected} saved.`);
