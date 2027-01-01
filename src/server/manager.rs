@@ -251,16 +251,38 @@ impl ModelManager {
                 gpu_budget as f64 / (1u64 << 30) as f64
             );
         }
-        let moe_layout = (nvme_bytes == 0 && !op_offload_partial)
+        let mut moe_layout = (nvme_bytes == 0 && !op_offload_partial)
             .then(|| {
                 moe_cpu_experts_layout(&gguf, &model_entry.metadata, &hardware, gpu_budget)
             })
             .flatten();
+        // Prefill streams the RAM experts to the GPU in large micro-batches
+        // (llama.cpp `op_offload`); decode is unaffected because the KV cache and
+        // all attention stay on the GPU. Mistral 5 Nano 95B-A7B on an RTX 5090:
+        // prefill 334 -> 1,814 tok/s at ubatch 2048, decode 38 tok/s either way.
+        // Its compute buffer needs VRAM (ubatch 4096 ran out of memory), so the
+        // expert split is recomputed with that reserve. `HYPURA_OP_OFFLOAD=0` disables.
+        let moe_prefill_ubatch = (moe_layout.is_some()
+            && std::env::var("HYPURA_OP_OFFLOAD").as_deref() != Ok("0"))
+        .then(|| auto_prefill_batch(&hardware, context_size, true));
+        if let Some(ubatch) = moe_prefill_ubatch {
+            let reserve = op_offload_compute_reserve(&gguf, &model_entry.metadata, ubatch);
+            moe_layout = moe_cpu_experts_layout(
+                &gguf,
+                &model_entry.metadata,
+                &hardware,
+                gpu_budget.saturating_sub(reserve),
+            )
+            .or(moe_layout);
+        }
         let n_gpu_layers = match &moe_layout {
             Some(layout) => {
                 tracing::info!(
-                    "MoE layout: all layers on GPU, routed experts of the first {} layers in RAM",
-                    layout.cpu_layers
+                    "MoE layout: all layers on GPU, routed experts of the first {} layers in RAM{}",
+                    layout.cpu_layers,
+                    moe_prefill_ubatch.map_or(String::new(), |u| format!(
+                        "; prefill on GPU (ubatch {u})"
+                    ))
                 );
                 layout.n_gpu_layers
             }
@@ -280,8 +302,7 @@ impl ModelManager {
                 config.n_threads = config.n_threads.min(MOE_CPU_EXPERTS_MAX_THREADS);
             }
             config.cpu_tensor_override = Some(layout.override_regex);
-            // Experimental: stream the RAM experts to the GPU for large prefill batches.
-            config.op_offload_partial = std::env::var("HYPURA_OP_OFFLOAD").as_deref() == Ok("1");
+            config.op_offload_partial = moe_prefill_ubatch.is_some();
         }
 
         let log_mark = crate::telemetry::logbuf::next_seq();
@@ -302,17 +323,25 @@ impl ModelManager {
             (None, Some(b), _) => (b, "server"),
             (None, None, Some(b)) => (b, "env"),
             (None, None, None) => (
-                auto_prefill_batch(&hardware, context_size, loaded.all_layers_on_gpu),
+                moe_prefill_ubatch.unwrap_or_else(|| {
+                    auto_prefill_batch(&hardware, context_size, loaded.all_layers_on_gpu)
+                }),
                 "auto",
             ),
         };
         let n_batch = n_batch.clamp(32, 8192);
         loaded.config.n_batch = n_batch;
-        loaded.config.n_ubatch = loaded.all_layers_on_gpu.then_some(n_batch);
+        // The MoE GPU-prefill micro-batch never exceeds what its VRAM reserve covers.
+        loaded.config.n_ubatch = match moe_prefill_ubatch {
+            Some(ubatch) => Some(n_batch.min(ubatch)),
+            None => loaded.all_layers_on_gpu.then_some(n_batch),
+        };
         tracing::info!(
             "Prefill batch {n_batch} ({batch_source}; ctx {context_size}, {})",
             if loaded.all_layers_on_gpu {
                 "fully on GPU"
+            } else if moe_prefill_ubatch.is_some() {
+                "RAM experts streamed to GPU for prefill"
             } else {
                 "partial offload, ubatch capped"
             }
