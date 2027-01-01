@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use crate::compute::inference::{
     auto_prefill_batch, compute_gpu_budget, gpu_layers_from_placement, load_model,
+    moe_cpu_experts_layout,
     op_offload_compute_reserve, should_op_offload_partial, InferenceConfig, LoadedModel,
     PARTIAL_OFFLOAD_UBATCH,
 };
@@ -250,11 +251,26 @@ impl ModelManager {
                 gpu_budget as f64 / (1u64 << 30) as f64
             );
         }
-        let n_gpu_layers = gpu_layers_from_placement(&plan, &gguf, gpu_budget);
+        let moe_layout = (nvme_bytes == 0 && !op_offload_partial)
+            .then(|| {
+                moe_cpu_experts_layout(&gguf, &model_entry.metadata, &hardware, gpu_budget)
+            })
+            .flatten();
+        let n_gpu_layers = match &moe_layout {
+            Some(layout) => {
+                tracing::info!(
+                    "MoE layout: all layers on GPU, routed experts of the first {} layers in RAM",
+                    layout.cpu_layers
+                );
+                layout.n_gpu_layers
+            }
+            None => gpu_layers_from_placement(&plan, &gguf, gpu_budget),
+        };
 
         let config = InferenceConfig {
             n_ctx: context_size,
             op_offload_partial,
+            cpu_tensor_override: moe_layout.map(|l| l.override_regex),
             ..InferenceConfig::default()
         };
 

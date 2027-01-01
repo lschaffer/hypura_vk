@@ -39,6 +39,9 @@ pub struct InferenceConfig {
     /// Let llama.cpp run large-batch matmuls of CPU-resident layers on the GPU,
     /// streaming weights over PCIe (experimental; see `should_op_offload_partial`).
     pub op_offload_partial: bool,
+    /// Tensors forced onto the CPU buffer type at load (see [`moe_cpu_experts_layout`]).
+    #[serde(default)]
+    pub cpu_tensor_override: Option<String>,
 }
 
 impl Default for InferenceConfig {
@@ -50,8 +53,82 @@ impl Default for InferenceConfig {
             n_threads: num_performance_cores(),
             sampling: SamplingParams::default(),
             op_offload_partial: false,
+            cpu_tensor_override: None,
         }
     }
+}
+
+/// Discrete-GPU layout for MoE models that don't fit in VRAM (llama.cpp's
+/// `--n-cpu-moe`): every layer goes to the GPU, but the routed-expert tensors
+/// of the first `cpu_layers` layers stay in RAM, as few as the budget allows.
+/// Attention, shared experts and the KV cache then run on the GPU for all
+/// layers; the CPU only computes the few active experts of those layers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoeCpuExperts {
+    pub n_gpu_layers: i32,
+    pub cpu_layers: u32,
+    pub override_regex: String,
+}
+
+pub fn moe_cpu_experts_layout(
+    gguf: &GgufFile,
+    metadata: &ModelMetadata,
+    hw: &HardwareProfile,
+    gpu_budget_bytes: u64,
+) -> Option<MoeCpuExperts> {
+    let discrete = hw.gpu.as_ref().is_some_and(|g| !g.is_integrated) && !hw.memory.is_unified;
+    if !metadata.is_moe
+        || !discrete
+        || gguf.is_split()
+        || gguf.total_tensor_bytes() <= gpu_budget_bytes
+        || std::env::var("HYPURA_MOE_CPU_EXPERTS").as_deref() == Ok("0")
+    {
+        return None;
+    }
+    let max_layer = gguf.tensors.iter().filter_map(|t| t.layer_index).max()?;
+    let num_layers = max_layer + 1;
+
+    // GPU bytes: every non-expert layer tensor + the output head, plus expert
+    // tensors per layer. Token embeddings and sparse N-gram / PLE tables are
+    // looked up on the CPU by llama.cpp anyway.
+    let mut fixed: u64 = 0;
+    let mut experts = vec![0u64; num_layers as usize];
+    let mut cpu_always: Vec<&str> = Vec::new();
+    for t in &gguf.tensors {
+        let role = TensorRole::from_name(&t.name);
+        match (t.layer_index, role) {
+            (_, TensorRole::NgramEmbedding) => cpu_always.push(&t.name),
+            (Some(l), TensorRole::MoeFusedExperts) => experts[l as usize] += t.size_bytes,
+            (Some(_), _) => fixed += t.size_bytes,
+            (None, _) if t.name.starts_with("output") => fixed += t.size_bytes,
+            (None, _) => {}
+        }
+    }
+    let mut gpu_bytes = fixed + experts.iter().sum::<u64>();
+    let mut cpu_layers = 0u32;
+    while gpu_bytes > gpu_budget_bytes {
+        if cpu_layers == num_layers {
+            return None; // Not even attention + shared weights fit.
+        }
+        gpu_bytes -= experts[cpu_layers as usize];
+        cpu_layers += 1;
+    }
+
+    let names: Vec<String> = gguf
+        .tensors
+        .iter()
+        .filter(|t| {
+            cpu_always.contains(&t.name.as_str())
+                || (t.layer_index.is_some_and(|l| l < cpu_layers)
+                    && TensorRole::from_name(&t.name) == TensorRole::MoeFusedExperts)
+        })
+        .map(|t| escape_regex_literal(&t.name))
+        .collect();
+    Some(MoeCpuExperts {
+        n_gpu_layers: num_layers as i32 + 1,
+        cpu_layers,
+        override_regex: format!("^({})$", names.join("|")),
+    })
 }
 
 /// Prefill batch size for a model that is entirely on the GPU. Larger batches
@@ -425,8 +502,15 @@ fn load_non_nvme_llama_model(
     n_gpu_layers: i32,
     gguf: &GgufFile,
     plan: &PlacementPlan,
+    cpu_tensor_override: Option<&str>,
 ) -> anyhow::Result<(LlamaModel, bool)> {
-    match select_partial_offload_strategy_with_plan(gguf, n_gpu_layers, Some(plan)) {
+    let strategy = match cpu_tensor_override {
+        Some(regex) => PartialOffloadStrategy::MmapWithCpuOutputOverride {
+            override_regex: regex.to_string(),
+        },
+        None => select_partial_offload_strategy_with_plan(gguf, n_gpu_layers, Some(plan)),
+    };
+    match strategy {
         PartialOffloadStrategy::StandardMmap { all_layers_on_gpu } => {
             let model = LlamaModel::load(model_path, n_gpu_layers, true)?;
             Ok((model, all_layers_on_gpu))
@@ -516,7 +600,13 @@ pub fn load_model(
 
     if !has_nvme {
         let (model, all_layers_on_gpu) =
-            load_non_nvme_llama_model(model_path, n_gpu_layers, gguf, plan)?;
+            load_non_nvme_llama_model(
+                model_path,
+                n_gpu_layers,
+                gguf,
+                plan,
+                config.cpu_tensor_override.as_deref(),
+            )?;
         return Ok(LoadedModel {
             cached_session: None,
             _backend: backend,
