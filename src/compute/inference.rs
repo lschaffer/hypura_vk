@@ -116,6 +116,12 @@ pub fn moe_cpu_experts_layout(
         gpu_bytes -= experts[cpu_layers as usize];
         cpu_layers += 1;
     }
+    if cpu_layers == 0 {
+        // Only CPU-side tables (e.g. Qwen 4's 13 GB per-layer embeddings) made the
+        // file larger than VRAM: the regular path keeps the model fully on the GPU
+        // with full batches and threads.
+        return None;
+    }
 
     let names: Vec<String> = gguf
         .tensors
@@ -2916,6 +2922,19 @@ mod tests {
         assert!(moe_cpu_experts_layout(&gguf, &meta, &apu, 7 << 30).is_none());
         // Not even attention fits.
         assert!(moe_cpu_experts_layout(&gguf, &meta, &discrete_hw(32), 3 << 30).is_none());
+
+        // Qwen 4: a large CPU-side N-gram table makes the file exceed VRAM while
+        // all GPU weights fit, so the regular fully-on-GPU path must be kept.
+        let mut with_ngram = gguf.clone();
+        with_ngram.tensors.push(TensorInfo {
+            name: "blk.0.ngram_embd.weight".into(),
+            dimensions: vec![4096, 4096],
+            dtype: GgmlType::Q4K,
+            offset: 0,
+            size_bytes: 8 << 30,
+            layer_index: Some(0),
+        });
+        assert!(moe_cpu_experts_layout(&with_ngram, &meta, &discrete_hw(32), 16 << 30).is_none());
     }
 
     #[test]
