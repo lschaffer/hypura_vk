@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use crate::compute::inference::{
     auto_prefill_batch, compute_gpu_budget, gpu_layers_from_placement, load_model,
-    moe_cpu_experts_layout, MOE_CPU_EXPERTS_MAX_THREADS,
+    moe_cpu_experts_layout, moe_prefill_offload_reserve, MOE_CPU_EXPERTS_MAX_THREADS,
     op_offload_compute_reserve, should_op_offload_partial, InferenceConfig, LoadedModel,
     PARTIAL_OFFLOAD_UBATCH,
 };
@@ -266,7 +266,7 @@ impl ModelManager {
             && std::env::var("HYPURA_OP_OFFLOAD").as_deref() != Ok("0"))
         .then(|| auto_prefill_batch(&hardware, context_size, true));
         if let Some(ubatch) = moe_prefill_ubatch {
-            let reserve = op_offload_compute_reserve(&gguf, &model_entry.metadata, ubatch);
+            let reserve = moe_prefill_offload_reserve(&gguf, &model_entry.metadata, ubatch);
             moe_layout = moe_cpu_experts_layout(
                 &gguf,
                 &model_entry.metadata,

@@ -200,6 +200,21 @@ pub fn op_offload_compute_reserve(gguf: &GgufFile, metadata: &ModelMetadata, n_u
     output_weight + logits + largest_layer + 64 * 1024 * 1024
 }
 
+/// VRAM for GPU prefill in the MoE RAM-expert layout: each offloaded expert
+/// matmul stages one expert tensor (double-buffered), plus worst-case logits.
+/// Mistral 5 Nano at ubatch 2048 measured +1.9 GiB over decode-only.
+pub fn moe_prefill_offload_reserve(gguf: &GgufFile, metadata: &ModelMetadata, n_ubatch: u32) -> u64 {
+    let largest_expert = gguf
+        .tensors
+        .iter()
+        .filter(|t| TensorRole::from_name(&t.name) == TensorRole::MoeFusedExperts)
+        .map(|t| t.size_bytes)
+        .max()
+        .unwrap_or(0);
+    let logits = n_ubatch as u64 * metadata.vocab_size as u64 * 4;
+    2 * largest_expert + logits + 256 * 1024 * 1024
+}
+
 /// Whether this hardware/model can use `op_offload` with a partially offloaded
 /// model (CPU-layer matmuls run on the GPU, weights streamed over PCIe). Only
 /// discrete GPUs: unified memory gains nothing (same pool), and hybrid
