@@ -139,6 +139,16 @@ Multi-turn agent chats reuse the cached prompt prefix even when the context
 grows, so follow-up turns only prefill the new tokens. A 3-turn chat growing
 from 23K to 38K tokens takes 33 s on Mistral 5 Nano (131 s before).
 
+Real agent run (CumulusAI weather-station report through the SSH tunnel,
+Mistral 5 Nano, 128K context): two tool calls, then an HTML report.
+
+| Turn | Before | After |
+|---|---|---|
+| 1: 35–37K-token prompt | 111 s prefill, 341 tok at 38.8 tok/s | 32 s prefill, 935 tok at 36.5 tok/s |
+| 2: tool result (+45–77 tokens) | 0.3 s prefill (cache hit) | 1.0 s prefill (cache hit) |
+| 3: report (43–45K-token prompt) | 135 s prefill (cache lost), 5,117 tok at 38.8 tok/s | 6.7 s prefill (only 7,924 new tokens), 1,042 tok at 36.7 tok/s |
+| Server time | **~392 s** | **~100 s** |
+
 **Key takeaway:** For models that fit in memory, Hypura adds zero overhead. For models that don't fit, Hypura is the difference between "runs" and "crashes." Expert-streaming on Mixtral achieves usable interactive speeds by keeping only non-expert tensors on GPU and exploiting MoE sparsity (only 2/8 experts fire per token). Dense FFN-streaming extends this to non-MoE models like Llama 70B. Pool sizes and prefetch depth scale automatically with available memory.
 
 ## 🎬 Real-World Agent Demos & Workflows
