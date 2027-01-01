@@ -274,6 +274,31 @@ struct StateCheckpoint {
     state_bytes: Arc<Vec<u8>>,
 }
 
+/// Prompt tokens left after the prefill checkpoint (covers the generation prompt).
+const CHECKPOINT_TAIL_TOKENS: usize = 32;
+
+/// Snapshot the session state for `tokens` so later turns that share this prefix
+/// restore it instead of re-prefilling from token 0. Keeps the 4 newest.
+fn save_checkpoint(session: &mut CachedSession, tokens: &[i32]) {
+    match session.ctx.save_state_to_memory() {
+        Ok(bytes) => {
+            if session.checkpoints.len() >= 4 {
+                session.checkpoints.remove(0);
+            }
+            session.checkpoints.push(StateCheckpoint {
+                tokens: tokens.to_vec(),
+                state_bytes: Arc::new(bytes),
+            });
+            tracing::debug!(
+                "Saved state checkpoint for {} tokens ({} checkpoints in cache)",
+                tokens.len(),
+                session.checkpoints.len()
+            );
+        }
+        Err(e) => tracing::debug!("Could not save state checkpoint: {e}"),
+    }
+}
+
 /// Persistent inference context & token history cached across HTTP requests for prefix KV reuse.
 struct CachedSession {
     ctx: LlamaContext,
@@ -1196,15 +1221,31 @@ pub fn generate_from_loaded(
         .is_none_or(|s| s.n_ctx < effective_ctx);
 
     if need_new_ctx {
-        // Release previous GPU KV buffers first so old and new contexts never coexist
-        loaded.cached_session = None;
+        // Growing context: keep the cached prefix in host memory so it survives the
+        // rebuild. Agent prompts grow every turn (35K -> 43K tokens), and each
+        // rebuild used to re-prefill everything (Mistral 5 Nano: ~2 min per turn).
+        let carried = loaded.cached_session.take().and_then(|s| {
+            if s.tokens.is_empty() {
+                return None;
+            }
+            match s.ctx.save_seq_state() {
+                Ok(state) => Some((s.tokens, s.checkpoints, state)),
+                Err(e) => {
+                    tracing::warn!("Could not keep the cached prefix across the context resize: {e}");
+                    None
+                }
+            }
+            // The old context (and its GPU KV buffers) is freed here, before the new
+            // one is created, so both never coexist.
+        });
 
         // Pre-allocate up to min(n_ctx_limit, 32768) right from Turn 1 (since
         // `compute_gpu_budget` already reserved the KV headroom for `n_ctx_limit`),
         // avoiding repeated mid-session context teardown + full re-prefill as
-        // coding-agent prompts grow from 2k -> 14k -> 24k tokens.
+        // coding-agent prompts grow from 2k -> 14k -> 24k tokens. Past that, grow
+        // by half the needed size so a growing conversation resizes rarely.
         let alloc_ctx = effective_ctx
-            .saturating_add(4096)
+            .saturating_add((effective_ctx / 2).max(4096))
             .max(n_ctx_limit.min(32768))
             .min(n_ctx_limit)
             .max(effective_ctx);
@@ -1230,12 +1271,32 @@ pub fn generate_from_loaded(
             Err(e) => return Err(e),
         };
 
-        loaded.cached_session = Some(CachedSession {
+        let mut session = CachedSession {
             ctx,
             n_ctx: alloc_ctx,
             tokens: Vec::new(),
             checkpoints: Vec::new(),
-        });
+        };
+        if let Some((tokens, checkpoints, state)) = carried {
+            let t0 = Instant::now();
+            match session.ctx.load_seq_state(&state) {
+                Ok(()) => {
+                    tracing::info!(
+                        "Context resized to {alloc_ctx}: kept {} cached tokens ({:.0} MiB state, {:.2}s)",
+                        tokens.len(),
+                        state.len() as f64 / (1u64 << 20) as f64,
+                        t0.elapsed().as_secs_f64()
+                    );
+                    session.tokens = tokens;
+                    session.checkpoints = checkpoints;
+                }
+                Err(e) => {
+                    tracing::warn!("Context resized to {alloc_ctx}: cached prefix lost ({e})");
+                    session.ctx.clear_memory();
+                }
+            }
+        }
+        loaded.cached_session = Some(session);
     }
 
     let mut sampler = LlamaSampler::new(sampling);
@@ -1371,7 +1432,21 @@ pub fn generate_from_loaded(
     {
         let session = loaded.cached_session.as_mut().unwrap();
         let mut decoded_so_far = 0usize;
-        for chunk in eval_tokens[reused_len..].chunks(batch_size) {
+        // Checkpoint a little before the end: the tail is the generation prompt
+        // (`<|im_start|>assistant\n<think>\n`), which the next turn's history renders
+        // differently (thinking stripped), so a full-prompt checkpoint never matches.
+        // Matters for hybrid recurrent models (Qwen 4), whose KV can't be rolled back.
+        let split_at = eval_tokens
+            .len()
+            .saturating_sub(CHECKPOINT_TAIL_TOKENS)
+            .max(reused_len);
+        let chunks = eval_tokens[reused_len..split_at]
+            .chunks(batch_size)
+            .chain(eval_tokens[split_at..].chunks(batch_size));
+        for chunk in chunks {
+            if session.tokens.len() == split_at && split_at > reused_len {
+                save_checkpoint(session, &eval_tokens[..split_at]);
+            }
             if token_tx.is_closed() {
                 tracing::info!("Client disconnected during prompt prefill; aborting generation");
                 anyhow::bail!("Generation cancelled: client disconnected");
@@ -1404,33 +1479,6 @@ pub fn generate_from_loaded(
                     decoded_so_far as f64 / total_secs,
                     total_secs
                 );
-            }
-        }
-    }
-
-    // Snapshot the evaluated prompt state so subsequent conversational turns
-    // can restore this exact prefix state without re-prefilling from token 0.
-    if prefill_err.is_none() && tokens_to_decode > 0 {
-        let session = loaded.cached_session.as_mut().unwrap();
-        match session.ctx.save_state_to_memory() {
-            Ok(bytes) => {
-                let snap = StateCheckpoint {
-                    tokens: eval_tokens.to_vec(),
-                    state_bytes: Arc::new(bytes),
-                };
-                // Bound checkpoint cache to 4 turns to conserve memory
-                if session.checkpoints.len() >= 4 {
-                    session.checkpoints.remove(0);
-                }
-                session.checkpoints.push(snap);
-                tracing::debug!(
-                    "Saved state checkpoint for {} tokens ({} checkpoints in cache)",
-                    eval_tokens.len(),
-                    session.checkpoints.len()
-                );
-            }
-            Err(e) => {
-                tracing::debug!("Could not save state checkpoint: {e}");
             }
         }
     }

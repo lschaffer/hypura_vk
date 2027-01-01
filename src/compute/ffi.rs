@@ -728,6 +728,27 @@ impl LlamaContext {
         Ok(())
     }
 
+    /// Serializes sequence 0 only (its KV cells and recurrent state, no output
+    /// buffers), so it can be restored into a context of a different size.
+    pub fn save_seq_state(&self) -> anyhow::Result<Vec<u8>> {
+        let size = unsafe { hypura_sys::llama_state_seq_get_size(self.ptr, 0) };
+        anyhow::ensure!(size > 0, "Failed to determine sequence state size");
+        let mut buf = vec![0u8; size];
+        let copied =
+            unsafe { hypura_sys::llama_state_seq_get_data(self.ptr, buf.as_mut_ptr(), size, 0) };
+        anyhow::ensure!(copied > 0, "Failed to copy sequence state");
+        buf.truncate(copied);
+        Ok(buf)
+    }
+
+    /// Restores sequence 0 from [`Self::save_seq_state`].
+    pub fn load_seq_state(&mut self, data: &[u8]) -> anyhow::Result<()> {
+        let read =
+            unsafe { hypura_sys::llama_state_seq_set_data(self.ptr, data.as_ptr(), data.len(), 0) };
+        anyhow::ensure!(read > 0, "Failed to restore sequence state");
+        Ok(())
+    }
+
     pub fn as_ptr(&self) -> *mut hypura_sys::llama_context {
         self.ptr
     }
