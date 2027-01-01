@@ -3,8 +3,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::compute::inference::{
-    compute_gpu_budget, gpu_layers_from_placement, load_model, op_offload_compute_reserve,
-    should_op_offload_partial, InferenceConfig, LoadedModel, PARTIAL_OFFLOAD_UBATCH,
+    auto_prefill_batch, compute_gpu_budget, gpu_layers_from_placement, load_model,
+    op_offload_compute_reserve, should_op_offload_partial, InferenceConfig, LoadedModel,
+    PARTIAL_OFFLOAD_UBATCH,
 };
 use crate::model::gguf::GgufFile;
 use crate::profiler;
@@ -26,6 +27,9 @@ pub struct ActiveModel {
     pub ram_bytes: u64,
     pub nvme_bytes: u64,
     pub inference_mode: String,
+    /// Prefill batch in use and where it came from ("profile", "server", "env", "auto").
+    pub n_batch: u32,
+    pub batch_source: &'static str,
 }
 
 pub struct ModelManager {
@@ -33,6 +37,8 @@ pub struct ModelManager {
     pub active_model: Option<ActiveModel>,
     pub default_context: u32,
     pub default_kv_quant: Option<crate::scheduler::types::KvQuantization>,
+    /// Server-wide prefill batch (`None` = auto-detect per model and GPU).
+    pub default_batch: Option<u32>,
     pub profiles: ModelProfileStore,
     pub last_gen_tok_per_sec: f64,
     pub last_prefill_tok_per_sec: f64,
@@ -44,12 +50,14 @@ impl ModelManager {
         default_context: u32,
         initial_model_path: Option<&str>,
         default_kv_quant: Option<crate::scheduler::types::KvQuantization>,
+        default_batch: Option<u32>,
     ) -> anyhow::Result<Self> {
         let mut manager = Self {
             registry,
             active_model: None,
             default_context,
             default_kv_quant,
+            default_batch,
             profiles: ModelProfileStore::load(),
             last_gen_tok_per_sec: 0.0,
             last_prefill_tok_per_sec: 0.0,
@@ -251,7 +259,38 @@ impl ModelManager {
         };
 
         let log_mark = crate::telemetry::logbuf::next_seq();
-        let loaded = load_model(&model_entry.path, &config, n_gpu_layers, &plan, &gguf)?;
+        let mut loaded = load_model(&model_entry.path, &config, n_gpu_layers, &plan, &gguf)?;
+
+        // Prefill batch: model profile > server setting > HYPURA_BATCH > auto
+        // (GPU size, context length and whether the model is fully on the GPU).
+        let profile_batch = self
+            .profiles
+            .resolve(&model_entry.name)
+            .and_then(|p| p.batch);
+        let env_batch = std::env::var("HYPURA_BATCH")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|&v| v > 0);
+        let (n_batch, batch_source) = match (profile_batch, self.default_batch, env_batch) {
+            (Some(b), _, _) => (b, "profile"),
+            (None, Some(b), _) => (b, "server"),
+            (None, None, Some(b)) => (b, "env"),
+            (None, None, None) => (
+                auto_prefill_batch(&hardware, context_size, loaded.all_layers_on_gpu),
+                "auto",
+            ),
+        };
+        let n_batch = n_batch.clamp(32, 8192);
+        loaded.config.n_batch = n_batch;
+        loaded.config.n_ubatch = loaded.all_layers_on_gpu.then_some(n_batch);
+        tracing::info!(
+            "Prefill batch {n_batch} ({batch_source}; ctx {context_size}, {})",
+            if loaded.all_layers_on_gpu {
+                "fully on GPU"
+            } else {
+                "partial offload, ubatch capped"
+            }
+        );
         // Report where llama.cpp actually put the weights (e.g. Qwen 4's per-layer
         // embedding tables stay in host memory even when the plan says GPU).
         if let Some((gpu, ram, nvme)) = crate::telemetry::logbuf::model_buffer_tiers_since(log_mark)
@@ -276,6 +315,8 @@ impl ModelManager {
             ram_bytes,
             nvme_bytes,
             inference_mode,
+            n_batch,
+            batch_source,
         });
 
         tracing::info!(
@@ -381,6 +422,7 @@ mod tests {
             active_model: None,
             default_context: 2048,
             default_kv_quant: None,
+            default_batch: None,
             profiles: ModelProfileStore::default(),
             last_gen_tok_per_sec: 0.0,
             last_prefill_tok_per_sec: 0.0,
@@ -397,6 +439,7 @@ mod tests {
             active_model: None,
             default_context: 2048,
             default_kv_quant: None,
+            default_batch: None,
             profiles: ModelProfileStore::default(),
             last_gen_tok_per_sec: 0.0,
             last_prefill_tok_per_sec: 0.0,

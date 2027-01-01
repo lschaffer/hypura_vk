@@ -114,6 +114,7 @@ async fn run_async(
     let config = InferenceConfig {
         n_ctx: context,
         n_batch: 512,
+        n_ubatch: None,
         n_threads: InferenceConfig::default().n_threads,
         op_offload_partial: false,
         sampling: SamplingParams {

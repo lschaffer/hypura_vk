@@ -29,7 +29,11 @@ pub struct GeneratedToken {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InferenceConfig {
     pub n_ctx: u32,
+    /// Prompt tokens per decode call during prefill (see [`auto_prefill_batch`]).
     pub n_batch: u32,
+    /// Micro-batch size; `None` = derived from `n_batch` and GPU residency.
+    #[serde(default)]
+    pub n_ubatch: Option<u32>,
     pub n_threads: i32,
     pub sampling: SamplingParams,
     /// Let llama.cpp run large-batch matmuls of CPU-resident layers on the GPU,
@@ -42,11 +46,38 @@ impl Default for InferenceConfig {
         Self {
             n_ctx: 4096,
             n_batch: env_u32("HYPURA_BATCH").unwrap_or(512),
+            n_ubatch: None,
             n_threads: num_performance_cores(),
             sampling: SamplingParams::default(),
             op_offload_partial: false,
         }
     }
+}
+
+/// Prefill batch size for a model that is entirely on the GPU. Larger batches
+/// speed up prompt processing on big GPUs (Qwen 4 35B-A3B on an RTX 5090: 512 →
+/// 2048 = +36-43% prefill, 4096 only +1-2% more), but the attention mask and
+/// flash-attention scratch grow with `ubatch × n_ctx`, so the batch shrinks for
+/// very long contexts (kept under ~5% of VRAM, with 2× margin). Partially
+/// offloaded models keep 512 (their ubatch is capped separately).
+pub fn auto_prefill_batch(hw: &HardwareProfile, n_ctx: u32, fully_on_gpu: bool) -> u32 {
+    let vram = hw.gpu.as_ref().map_or(0, |g| g.vram_bytes);
+    if !fully_on_gpu || vram == 0 {
+        return 512;
+    }
+    const GIB: u64 = 1 << 30;
+    let mut batch: u32 = if vram >= 20 * GIB {
+        2048
+    } else if vram >= 12 * GIB {
+        1024
+    } else {
+        512
+    };
+    let scratch = |b: u32| b as u64 * n_ctx as u64 * 2 * 2; // f16 mask, 2x margin
+    while batch > 512 && scratch(batch) > vram / 20 {
+        batch /= 2;
+    }
+    batch
 }
 
 /// Positive integer from an environment variable (tuning overrides).
@@ -1041,15 +1072,15 @@ pub fn generate_from_loaded(
     let op_offload = loaded.all_layers_on_gpu || loaded.config.op_offload_partial;
     // Partial offload keeps ubatch at 256: under `op_offload` the worst-case logits
     // buffer (`n_ubatch * vocab * 4`) lives in VRAM, which small cards can't spare.
-    // `HYPURA_UBATCH` overrides (large GPUs prefill faster with 1024-4096).
-    let default_ubatch =
-        env_u32("HYPURA_UBATCH")
-            .map(|u| u.min(n_batch))
-            .unwrap_or(if loaded.all_layers_on_gpu {
-                n_batch
-            } else {
-                n_batch.min(PARTIAL_OFFLOAD_UBATCH)
-            });
+    // `HYPURA_UBATCH` > config (set by the manager) > derived from n_batch.
+    let default_ubatch = env_u32("HYPURA_UBATCH")
+        .or(loaded.config.n_ubatch)
+        .map(|u| u.min(n_batch))
+        .unwrap_or(if loaded.all_layers_on_gpu {
+            n_batch
+        } else {
+            n_batch.min(PARTIAL_OFFLOAD_UBATCH)
+        });
 
     let tokens = loaded.model.tokenize(prompt, true, true);
     let prompt_len = tokens.len() as u32;
@@ -2684,6 +2715,57 @@ mod tests {
             "Expected > 9.5 GiB GPU budget at 32k context with Q4_0 KV, got {} bytes",
             budget_32k
         );
+    }
+
+    #[test]
+    fn test_auto_prefill_batch_by_vram_and_context() {
+        use crate::profiler::types::{
+            CpuProfile, GpuBackend, GpuProfile, MemoryProfile, SystemInfo,
+        };
+        let hw_with = |vram_gib: u64| HardwareProfile {
+            profile_version: crate::profiler::types::PROFILE_VERSION,
+            timestamp: chrono::Utc::now(),
+            system: SystemInfo {
+                os: "linux".into(),
+                arch: "x86_64".into(),
+                machine_model: "test".into(),
+                total_cores: 16,
+            },
+            memory: MemoryProfile {
+                total_bytes: 64 << 30,
+                available_bytes: 48 << 30,
+                bandwidth_bytes_per_sec: 50_000_000_000,
+                is_unified: false,
+            },
+            gpu: Some(GpuProfile {
+                name: "NVIDIA GeForce RTX 5090".into(),
+                vram_bytes: vram_gib << 30,
+                bandwidth_bytes_per_sec: 1_000_000_000_000,
+                fp16_tflops: 100.0,
+                backend: GpuBackend::Cuda,
+                is_integrated: false,
+            }),
+            storage: vec![],
+            cpu: CpuProfile {
+                model_name: "test".into(),
+                cores_performance: 16,
+                cores_efficiency: 0,
+                has_amx: false,
+                has_neon: false,
+                has_avx512: false,
+                has_avx2: true,
+                int8_gflops: 100.0,
+            },
+        };
+        let rtx5090 = hw_with(32);
+        assert_eq!(auto_prefill_batch(&rtx5090, 65536, true), 2048);
+        assert_eq!(auto_prefill_batch(&rtx5090, 131072, true), 2048);
+        // 256K context: attention scratch would exceed 5% of VRAM at 2048.
+        assert_eq!(auto_prefill_batch(&rtx5090, 262144, true), 1024);
+        // Partially offloaded models keep 512.
+        assert_eq!(auto_prefill_batch(&rtx5090, 8192, false), 512);
+        assert_eq!(auto_prefill_batch(&hw_with(16), 32768, true), 1024);
+        assert_eq!(auto_prefill_batch(&hw_with(8), 8192, true), 512);
     }
 
     #[test]

@@ -110,6 +110,11 @@ public sealed class ServerProcess : IDisposable
             yield return "--kv-quant";
             yield return s.KvQuant;
         }
+        if (!string.IsNullOrWhiteSpace(s.Batch))
+        {
+            yield return "--batch";
+            yield return s.Batch;
+        }
         var modelsDir = s.ResolveModelsDir();
         if (modelsDir != "")
         {

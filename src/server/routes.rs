@@ -1128,6 +1128,8 @@ async fn hypura_status_handler(State(state): State<Arc<AppState>>) -> Json<serde
             "loaded_model": active.name,
             "architecture": active.gguf_info.architecture,
             "inference_mode": active.inference_mode,
+            "prefill_batch": active.n_batch,
+            "prefill_batch_source": active.batch_source,
             "context_size": active.context_size,
             "n_gpu_layers": active.n_gpu_layers,
             "gpu_bytes": active.gpu_bytes,
@@ -1240,6 +1242,7 @@ fn settings_json(state: &AppState) -> serde_json::Value {
         "default_context": mgr.default_context,
         "kv_quant": kv_quant_name(mgr.default_kv_quant),
         "idle_timeout_secs": state.idle_timeout_secs.load(std::sync::atomic::Ordering::Relaxed),
+        "batch": mgr.default_batch.map_or(serde_json::json!("auto"), |b| serde_json::json!(b)),
     })
 }
 
@@ -1255,6 +1258,8 @@ struct SettingsUpdate {
     default_context: Option<u32>,
     kv_quant: Option<String>,
     idle_timeout_secs: Option<u64>,
+    /// "auto" or a number (32-8192).
+    batch: Option<serde_json::Value>,
 }
 
 /// `PUT /api/hypura/settings` — change server defaults at runtime (not persisted).
@@ -1286,6 +1291,19 @@ async fn hypura_put_settings_handler(
         Some("q4_0") | Some("q4") => Some(Some(KvQuantization::Q4_0)),
         Some(_) => return bad("kv_quant must be auto, f16, q8_0 or q4_0"),
     };
+    let batch = match &update.batch {
+        None => None,
+        Some(serde_json::Value::String(s)) if s.eq_ignore_ascii_case("auto") || s.is_empty() => {
+            Some(None)
+        }
+        Some(v) => match v
+            .as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        {
+            Some(n) if (32..=8192).contains(&n) => Some(Some(n as u32)),
+            _ => return bad("batch must be \"auto\" or a number between 32 and 8192"),
+        },
+    };
     {
         let mut mgr = state.manager.lock().unwrap();
         if let Some(c) = update.default_context {
@@ -1293,6 +1311,9 @@ async fn hypura_put_settings_handler(
         }
         if let Some(kv) = kv {
             mgr.default_kv_quant = kv;
+        }
+        if let Some(b) = batch {
+            mgr.default_batch = b;
         }
     }
     if let Some(secs) = update.idle_timeout_secs {

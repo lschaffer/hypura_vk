@@ -128,6 +128,9 @@ enum Commands {
         /// KV cache quantization type: f16, q8_0, or q4_0 (auto-selected by context size if omitted)
         #[arg(long)]
         kv_quant: Option<String>,
+        /// Prefill batch size: "auto" (from GPU memory and context length) or 32-8192
+        #[arg(long, default_value = "auto")]
+        batch: String,
     },
     /// Benchmark tok/s: Hypura scheduling vs naive mmap
     Bench {
@@ -218,6 +221,7 @@ fn main() -> anyhow::Result<()> {
             ollama_models,
             idle_timeout,
             kv_quant,
+            batch,
         } => cli::serve::run(
             model.or(model_flag).as_deref(),
             &host,
@@ -227,6 +231,7 @@ fn main() -> anyhow::Result<()> {
             ollama_models,
             idle_timeout,
             kv_quant,
+            &batch,
         ),
         Commands::Bench {
             model,

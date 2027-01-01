@@ -70,6 +70,7 @@
       <span class="k">Inference mode</span><span id="d-mode">—</span>
       <span class="k">Context</span><span id="d-ctx">—</span>
       <span class="k">GPU layers</span><span id="d-layers">—</span>
+      <span class="k">Prefill batch</span><span id="d-batch">—</span>
       <span class="k">Speed</span><span id="d-speed">—</span>
       <span class="k">Expert cache hit rate</span><span id="d-cache">—</span>
       <span class="k">Idle</span><span id="d-idle">—</span>
@@ -102,6 +103,8 @@
         <input id="p-ctx" placeholder="e.g. 16384" inputmode="numeric">
         <label>KV cache quantization</label>
         <select id="p-kv"><option>auto</option><option>f16</option><option>q8_0</option><option>q4_0</option></select>
+        <label>Prefill batch (empty = server setting / auto)</label>
+        <input id="p-batch" placeholder="e.g. 2048" inputmode="numeric">
         <label>Reasoning effort (thinking budget: low 1024, medium 4096, high 16384 tokens; default ½ of max_tokens)</label>
         <select id="p-effort"><option>default</option><option>off</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select>
         <h2>Sampling defaults <span class="hint">(empty = server default; a value sent by the client wins)</span></h2>
@@ -137,6 +140,8 @@
       <select id="s-kv"><option>auto</option><option>f16</option><option>q8_0</option><option>q4_0</option></select>
       <label>Idle timeout in seconds (0 = never unload)</label>
       <input id="s-idle" inputmode="numeric">
+      <label>Prefill batch (auto = from GPU memory and context length; larger = faster prompt processing, more VRAM)</label>
+      <select id="s-batch"><option>auto</option><option>512</option><option>1024</option><option>2048</option><option>4096</option></select>
       <div class="row"><button class="btn primary" id="s-save">Save</button></div>
       <div class="msg" id="s-msg"></div>
       <p class="hint">Applies to the next model load and is not saved across server restarts —
@@ -226,6 +231,7 @@ async function refreshStatus() {
   $("d-mode").textContent = s.inference_mode || "—";
   $("d-ctx").textContent = s.context_size ? s.context_size.toLocaleString() + " tokens" : "—";
   $("d-layers").textContent = model ? s.n_gpu_layers : "—";
+  $("d-batch").textContent = model && s.prefill_batch ? `${s.prefill_batch} (${s.prefill_batch_source})` : "—";
   const live = liveProgress(s);
   const gen = s.last_tok_per_sec || 0, pre = s.last_prefill_tok_per_sec || 0;
   $("d-speed").innerHTML = "";
@@ -302,6 +308,7 @@ function showProfile(name) {
   $("p-title").textContent = !name ? "Select a model" : p ? name : `${name} (no profile)`;
   $("p-ctx").value = p && p.context_size ? p.context_size : "";
   $("p-kv").value = (p && p.kv_quant) || "auto";
+  $("p-batch").value = p && p.batch ? p.batch : "";
   $("p-effort").value = (p && p.reasoning_effort) || "default";
   for (const f of SAMPLING_FIELDS) $("p-" + f).value = p && p[f] != null ? p[f] : "";
   $("p-save").disabled = $("p-load").disabled = !name;
@@ -313,7 +320,12 @@ $("p-save").addEventListener("click", async () => {
   if (!selected) return;
   // Keep fields this form doesn't edit (e.g. mmproj_path).
   const body = { ...(profiles[selected] || {}), model: selected };
-  for (const f of ["context_size", "kv_quant", "reasoning_effort", ...SAMPLING_FIELDS]) delete body[f];
+  for (const f of ["context_size", "kv_quant", "reasoning_effort", "batch", ...SAMPLING_FIELDS]) delete body[f];
+  const batch = $("p-batch").value.trim();
+  if (batch) {
+    if (!/^\d+$/.test(batch) || +batch < 32 || +batch > 8192) return setMsg($("p-msg"), "Prefill batch must be a number between 32 and 8192.", true);
+    body.batch = +batch;
+  }
   const ctx = $("p-ctx").value.trim();
   if (ctx) {
     if (!/^\d+$/.test(ctx) || +ctx < 256) return setMsg($("p-msg"), "Context size must be a whole number ≥ 256.", true);
@@ -356,6 +368,7 @@ async function loadSettings() {
     selectValue($("s-ctx"), s.default_context);
     $("s-kv").value = s.kv_quant;
     $("s-idle").value = s.idle_timeout_secs;
+    selectValue($("s-batch"), s.batch);
     setMsg($("s-msg"), "");
   } catch (e) { setMsg($("s-msg"), "Could not load settings: " + e.message, true); }
 }
@@ -365,7 +378,8 @@ $("s-save").addEventListener("click", async () => {
   if (!/^\d+$/.test(idle)) return setMsg($("s-msg"), "Idle timeout must be a whole number of seconds.", true);
   try {
     await api("/api/hypura/settings", { method: "PUT",
-      body: { default_context: +$("s-ctx").value, kv_quant: $("s-kv").value, idle_timeout_secs: +idle } });
+      body: { default_context: +$("s-ctx").value, kv_quant: $("s-kv").value, idle_timeout_secs: +idle,
+              batch: $("s-batch").value === "auto" ? "auto" : +$("s-batch").value } });
     setMsg($("s-msg"), "Saved. Applies to the next model load.");
   } catch (e) { setMsg($("s-msg"), "Save failed: " + e.message, true); }
   loadSettings();

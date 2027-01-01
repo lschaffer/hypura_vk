@@ -17,7 +17,9 @@ pub fn run(
     ollama_dir: Option<PathBuf>,
     idle_timeout_secs: u64,
     kv_quant: Option<String>,
+    batch: &str,
 ) -> anyhow::Result<()> {
+    let default_batch = parse_batch(batch)?;
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(run_async(
         model,
@@ -28,7 +30,25 @@ pub fn run(
         ollama_dir,
         idle_timeout_secs,
         kv_quant,
+        default_batch,
     ))
+}
+
+/// `--batch`: "auto" (None) or a prefill batch size.
+fn parse_batch(s: &str) -> anyhow::Result<Option<u32>> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => Ok(None),
+        v => {
+            let n: u32 = v
+                .parse()
+                .map_err(|_| anyhow::anyhow!("--batch must be \"auto\" or a number, got {s:?}"))?;
+            anyhow::ensure!(
+                (32..=8192).contains(&n),
+                "--batch must be between 32 and 8192"
+            );
+            Ok(Some(n))
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -41,6 +61,7 @@ async fn run_async(
     ollama_dir: Option<PathBuf>,
     idle_timeout_secs: u64,
     kv_quant: Option<String>,
+    default_batch: Option<u32>,
 ) -> anyhow::Result<()> {
     let parsed_kv = kv_quant
         .as_deref()
@@ -53,7 +74,7 @@ async fn run_async(
     hypura::telemetry::logbuf::install_llama_log_forwarding();
 
     let registry = ModelRegistry::new(models_dir, ollama_dir);
-    let manager = ModelManager::new(registry, context, model, parsed_kv)?;
+    let manager = ModelManager::new(registry, context, model, parsed_kv, default_batch)?;
     let telemetry = Arc::new(TelemetryEmitter::new(256));
 
     let state = Arc::new(AppState {

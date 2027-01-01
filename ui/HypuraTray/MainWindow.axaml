@@ -31,7 +31,7 @@
         <StackPanel Margin="8" Spacing="12">
           <TextBlock x:Name="ServerStateText" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
 
-          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
             <TextBlock Classes="label" Grid.Row="0" Text="Model" />
             <TextBlock Classes="value" Grid.Row="0" Grid.Column="1" x:Name="ModelText" />
             <TextBlock Classes="label" Grid.Row="1" Text="Architecture" />
@@ -48,6 +48,8 @@
             <TextBlock Classes="value" Grid.Row="6" Grid.Column="1" x:Name="CacheText" />
             <TextBlock Classes="label" Grid.Row="7" Text="Idle" />
             <TextBlock Classes="value" Grid.Row="7" Grid.Column="1" x:Name="IdleText" />
+            <TextBlock Classes="label" Grid.Row="8" Text="Prefill batch" />
+            <TextBlock Classes="value" Grid.Row="8" Grid.Column="1" x:Name="BatchText" />
           </Grid>
 
           <TextBlock Text="Tier placement" FontWeight="SemiBold" />
@@ -143,6 +145,14 @@
           </ComboBox>
           <TextBlock Text="Idle timeout in seconds (0 = never unload)" />
           <NumericUpDown x:Name="IdleBox" Minimum="0" Maximum="86400" Increment="60" FormatString="0" />
+          <TextBlock Text="Prefill batch (auto = from GPU memory and context; larger = faster prompt processing, more VRAM)" TextWrapping="Wrap" />
+          <ComboBox x:Name="BatchCombo" HorizontalAlignment="Stretch">
+            <ComboBoxItem>auto</ComboBoxItem>
+            <ComboBoxItem>512</ComboBoxItem>
+            <ComboBoxItem>1024</ComboBoxItem>
+            <ComboBoxItem>2048</ComboBoxItem>
+            <ComboBoxItem>4096</ComboBoxItem>
+          </ComboBox>
           <TextBlock Text="Models directory (scanned for .gguf files; ~/.ollama/models is always scanned too)" TextWrapping="Wrap" />
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <TextBox x:Name="ModelsDirBox" PlaceholderText="empty = 'models' folder next to hypura.exe, if present" />

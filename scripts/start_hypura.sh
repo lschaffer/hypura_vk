@@ -8,7 +8,8 @@
 #   ./start_hypura.sh stop | restart [model] | status | log
 #
 # Environment overrides: CTX (default 65536), HYPURA_PORT (6000), HYPURA_HOST (127.0.0.1),
-# KV_QUANT (f16|q8_0|q4_0, default: auto), IDLE_TIMEOUT (seconds, default 0 = never unload),
+# KV_QUANT (f16|q8_0|q4_0, default: auto), BATCH (prefill batch, default: auto),
+# IDLE_TIMEOUT (seconds, default 0 = never unload),
 # MODELS_DIR (default /workspace/models).
 #
 # The server binds to 127.0.0.1: reach it from your PC through the SSH tunnel
@@ -64,6 +65,7 @@ start() {
     local args=(serve --host "$HOST" --port "$PORT" --context "$CTX"
                 --idle-timeout "$IDLE_TIMEOUT" --models-dir "$MODELS_DIR")
     [ -n "${KV_QUANT:-}" ] && args+=(--kv-quant "$KV_QUANT")
+    [ -n "${BATCH:-}" ] && args+=(--batch "$BATCH")
     if [ -n "${1:-}" ]; then
         args+=("$(model_path "$1")")
     fi

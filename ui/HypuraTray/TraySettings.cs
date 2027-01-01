@@ -14,6 +14,8 @@ public sealed class TraySettings
     /// <summary>"" = let hypura pick (auto), else f16 / q8_0 / q4_0.</summary>
     public string KvQuant { get; set; } = "";
     public int IdleTimeout { get; set; } = 1800;
+    /// <summary>Prefill batch: "" = auto (from GPU memory and context), else 512-4096.</summary>
+    public string Batch { get; set; } = "";
     /// <summary>"" = hypura default (~/.ollama/models).</summary>
     public string ModelsDir { get; set; } = "";
     public bool AutoStartServer { get; set; } = true;

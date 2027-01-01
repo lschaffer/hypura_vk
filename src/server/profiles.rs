@@ -38,6 +38,9 @@ pub struct ModelProfile {
     pub frequency_penalty: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeat_penalty: Option<f32>,
+    /// Prefill batch size for this model (`None` = server setting / auto).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<u32>,
 }
 
 impl ModelProfile {
@@ -73,6 +76,7 @@ impl ModelProfile {
             && self.presence_penalty.is_none()
             && self.frequency_penalty.is_none()
             && self.repeat_penalty.is_none()
+            && self.batch.is_none()
     }
 
     /// Apply this profile's sampling defaults to `s` (request values override

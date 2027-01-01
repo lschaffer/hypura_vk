@@ -110,6 +110,9 @@ public partial class MainWindow : Window
         ModeText.Text = Json.Str(s?["inference_mode"]) ?? none;
         CtxText.Text = Json.Num(s?["context_size"]) is { } ctx ? $"{ctx:N0} tokens" : none;
         GpuLayersText.Text = model != null && Json.Num(s?["n_gpu_layers"]) is { } l ? $"{l:0}" : none;
+        BatchText.Text = model != null && Json.Num(s?["prefill_batch"]) is { } b
+            ? $"{b:0} ({Json.Str(s?["prefill_batch_source"]) ?? "auto"})"
+            : none;
 
         var gen = Json.Num(s?["last_tok_per_sec"]) ?? 0;
         var prefill = Json.Num(s?["last_prefill_tok_per_sec"]) ?? 0;
@@ -315,6 +318,7 @@ public partial class MainWindow : Window
         SelectByText(ContextCombo, s.Context.ToString(CultureInfo.InvariantCulture));
         SelectByText(KvCombo, string.IsNullOrEmpty(s.KvQuant) ? "auto" : s.KvQuant);
         IdleBox.Value = s.IdleTimeout;
+        SelectByText(BatchCombo, string.IsNullOrEmpty(s.Batch) ? "auto" : s.Batch);
         ModelsDirBox.Text = s.ModelsDir;
         var modelsDir = s.ResolveModelsDir();
         ResolvedModelsDirText.Text = modelsDir == "" ? "Using: ~/.ollama/models only" : "Using: " + modelsDir;
@@ -343,6 +347,7 @@ public partial class MainWindow : Window
         s.Context = int.TryParse(SelectedText(ContextCombo), out var ctx) ? ctx : s.Context;
         s.KvQuant = SelectedText(KvCombo) is { } kv and not "auto" ? kv : "";
         s.IdleTimeout = (int)(IdleBox.Value ?? s.IdleTimeout);
+        s.Batch = SelectedText(BatchCombo) is { } batch and not "auto" ? batch : "";
         s.ModelsDir = ModelsDirBox.Text?.Trim() ?? "";
         s.AutoStartServer = AutoStartBox.IsChecked == true;
 
