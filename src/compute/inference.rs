@@ -1330,7 +1330,7 @@ pub fn generate_from_loaded(
         .map(|s| s.n_ctx)
         .unwrap_or(effective_ctx);
     tracing::info!(
-        "Prefilling {} prompt tokens (reused {}/{} cached prefix tokens, ctx={}, batch={}, ubatch={}, threads={}, op_offload={})...",
+        "Prefilling {} prompt tokens (reused {}/{} cached prefix tokens, ctx={}, batch={}, ubatch={}, threads={}/{} decode/prefill, op_offload={})...",
         tokens_to_decode,
         reused_len,
         eval_tokens.len(),
@@ -1338,6 +1338,7 @@ pub fn generate_from_loaded(
         n_batch,
         default_ubatch,
         n_threads,
+        batch_threads().max(n_threads),
         loaded.all_layers_on_gpu || loaded.config.op_offload_partial
     );
 
@@ -2586,6 +2587,13 @@ fn num_performance_cores() -> i32 {
         .map(|n| (n as i32).min(logical))
         .unwrap_or(logical)
         .max(1)
+}
+
+/// Prefill (batch) threads: `HYPURA_THREADS_BATCH`, else the default thread count.
+pub fn batch_threads() -> i32 {
+    env_u32("HYPURA_THREADS_BATCH")
+        .map(|n| n as i32)
+        .unwrap_or_else(num_performance_cores)
 }
 
 #[cfg(test)]

@@ -582,7 +582,9 @@ impl LlamaContext {
         params.n_batch = n_batch;
         params.n_ubatch = n_ubatch.min(n_batch).max(1);
         params.n_threads = n_threads;
-        params.n_threads_batch = n_threads;
+        // Prefill is compute-bound, so it keeps every core even when decode
+        // threads are capped (see `MOE_CPU_EXPERTS_MAX_THREADS`).
+        params.n_threads_batch = crate::compute::inference::batch_threads().max(n_threads);
         params.offload_kqv = true;
         params.op_offload = op_offload;
         // Compact sliding-window KV caches instead of full-context SWA buffers
