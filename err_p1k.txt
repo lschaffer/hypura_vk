@@ -1,7 +1,0 @@
-﻿
-src\profiler\mod.rs:27:28: error[E0425]: cannot find function `sysctl_u32` in module `cpu`: not found in `cpu`
-src\profiler\mod.rs:28:30: error[E0425]: cannot find function `sysctl_string` in module `cpu`: not found in `cpu`
-src\profiler\mod.rs:88:10: error[E0425]: cannot find function `sysctl_string` in module `cpu`: not found in `cpu`
-error: could not compile `hypura` (lib) due to 3 previous errors; 2 warnings emitted
-
-

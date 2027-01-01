@@ -56,3 +56,9 @@ ui/**/obj/
 # Windows release signing key (never commit)
 packaging/windows/certs/
 *.pfx
+
+# Session exports and build/error logs (kept locally, never committed)
+/*.pdf
+/*.docx
+/*.txt
+/1_*.md

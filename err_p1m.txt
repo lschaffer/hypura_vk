@@ -1,7 +1,0 @@
-﻿
-src\cli\iobench.rs:143:21: error[E0308]: mismatched types: expected `&Arc<UncachedFile>`, found `&*mut c_void`
-src\cli\iobench.rs:150:19: error[E0308]: mismatched types: expected `&Arc<UncachedFile>`, found `&*mut c_void`
-src\cli\iobench.rs:156:26: error[E0308]: mismatched types: expected `Arc<UncachedFile>`, found `*mut c_void`
-error: could not compile `hypura` (bin "hypura") due to 3 previous errors
-
-
