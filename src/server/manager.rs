@@ -280,6 +280,8 @@ impl ModelManager {
                 config.n_threads = config.n_threads.min(MOE_CPU_EXPERTS_MAX_THREADS);
             }
             config.cpu_tensor_override = Some(layout.override_regex);
+            // Experimental: stream the RAM experts to the GPU for large prefill batches.
+            config.op_offload_partial = std::env::var("HYPURA_OP_OFFLOAD").as_deref() == Ok("1");
         }
 
         let log_mark = crate::telemetry::logbuf::next_seq();
