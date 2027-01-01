@@ -49,11 +49,14 @@ generation and **~2,800–3,200 tok/s** prefill, driving the CumulusAI agent app
 - **MoE models larger than VRAM on discrete GPUs:** all layers go to the GPU
   and only the routed-expert tensors of the first layers stay in RAM (as few
   as fit; like llama.cpp's `--n-cpu-moe`), instead of splitting whole layers.
-  CPU threads are capped at 8 in this layout, since every RAM-expert layer is
-  a GPU↔CPU hand-off that synchronises all threads (`HYPURA_THREADS`
-  overrides; `HYPURA_MOE_CPU_EXPERTS=0` restores the layer split).
-  Qwen3.8-Flash-Next 125B-A6B (119 GB) on an RTX 5090 32 GB + 84 GB RAM:
-  decode **12.5 → 20.6 tok/s**.
+  Decode threads are capped at 8 in this layout, since every RAM-expert layer
+  is a GPU↔CPU hand-off that synchronises all threads; prefill keeps every
+  core (`HYPURA_THREADS` / `HYPURA_THREADS_BATCH` override;
+  `HYPURA_MOE_CPU_EXPERTS=0` restores the layer split). RTX 5090 32 GB +
+  84 GB RAM, 48 cores:
+  - Mistral 5 Nano 95B-A7B Q4_K_M (53 GB), 32K prompt: prefill
+    **154 → 317 tok/s**, decode **15.9 → 39.8 tok/s**.
+  - Qwen3.8-Flash-Next 125B-A6B (119 GB): decode **12.5 → 20.6 tok/s**.
 
 #### Chat, reasoning & sampling
 
