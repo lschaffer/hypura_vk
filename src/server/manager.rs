@@ -266,7 +266,7 @@ impl ModelManager {
             && std::env::var("HYPURA_OP_OFFLOAD").as_deref() != Ok("0"))
         .then(|| auto_prefill_batch(&hardware, context_size, true));
         if let Some(ubatch) = moe_prefill_ubatch {
-            let reserve = moe_prefill_offload_reserve(&gguf, &model_entry.metadata, ubatch);
+            let reserve = moe_prefill_offload_reserve(&gguf, ubatch);
             moe_layout = moe_cpu_experts_layout(
                 &gguf,
                 &model_entry.metadata,
