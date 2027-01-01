@@ -13,7 +13,7 @@ It places model tensors across GPU (Vulkan or CUDA), RAM, and NVMe tiers based o
 patterns, bandwidth costs, and hardware capabilities — enabling models
 that exceed physical memory to run without crashing the system.
 
-Run a 31 GB Mixtral 8x7B on a 32 GB machine at 2.2 tok/s. A 40 GB Llama 70B at 0.3 tok/s. Vanilla llama.cpp crashes on both.
+Run the 53 GB Mistral 5 Nano 95B-A7B on a 32 GB RTX 5090 at 36 tok/s, or the 119 GB Qwen3.8-Flash-Next 125B-A6B at 20 tok/s. Qwen 4 35B-A3B (33.6 GB) runs at 88 tok/s on a 24 GB GPU slice.
 
 > **[⬇ Download for Windows (x64) — MSIX installer or portable zip](https://github.com/lschaffer/hypura_vk/releases/latest)** &nbsp;|&nbsp; macOS: **[`lschaffer/hypura`](https://github.com/lschaffer/hypura/releases/latest)** &nbsp;|&nbsp; Linux: [build from source](#linux)
 
@@ -58,11 +58,12 @@ a 40 GB model — the OS will swap-thrash until the OOM killer intervenes.
 Hypura solves this by understanding the model architecture:
 
 - **Norms and embeddings** are tiny but accessed every token — pinned to GPU
-- **MoE expert routing** exploits sparsity — only 2 of 8 experts fire per token.
-  Router interception identifies selected experts in the eval callback, then loads
-  only the needed expert strides from NVMe (75% I/O reduction). A neuron cache tracks
-  loaded expert slices across tokens, achieving 99.5% hit rate from temporal locality.
-  Co-activation tracking predicts which experts will fire next for speculative prefetch.
+- **MoE expert routing** exploits sparsity — only a few experts fire per token
+  (Qwen 4 35B-A3B: ~3B of 35B parameters active). Attention, norms and shared tensors
+  stay on the GPU; routed experts that don't fit go to RAM or stream from NVMe.
+  Router interception loads only the selected expert strides, a neuron cache keeps
+  recently used expert slices, and co-activation tracking predicts which experts
+  fire next for speculative prefetch.
 - **Dense FFN weights** (gate, up, down — ~60% of model size) stream from NVMe through
   a dynamically-sized pool buffer while attention + norms stay GPU-resident. Prefetch
   lookahead depth scales automatically with available memory.
@@ -82,20 +83,14 @@ and solves a placement optimization that assigns every tensor to a tier:
 Hypura selects the best inference mode automatically based on model size, architecture, and available memory:
 
 - **Full-resident** — Model fits in GPU+RAM. No NVMe I/O. Full Vulkan speed.
-- **Expert-streaming** — For MoE models (Mixtral). Only non-expert tensors (~1 GB) stay on GPU. Expert tensors stream from NVMe through a pool buffer on demand, with a neuron cache (99.5% hit rate) that eliminates most I/O after warmup.
-- **Dense FFN-streaming** — For dense models too large for GPU (Llama 70B). Attention + norms stay on GPU (~8 GB). FFN tensors (~32 GB) stream from NVMe through a dynamically-sized pool buffer, with scaled prefetch lookahead.
+- **MoE experts in RAM / expert-streaming** — For MoE models larger than VRAM (Qwen 4 35B-A3B, Mistral 5 Nano 95B-A7B). All layers run on the GPU; only the routed experts of some layers live in RAM (or stream from NVMe through a pool buffer when RAM is short too), with a neuron cache that eliminates most I/O after warmup.
+- **Dense FFN-streaming** — For dense models too large for GPU. Attention + norms stay on GPU; FFN tensors stream from NVMe through a dynamically-sized pool buffer, with scaled prefetch lookahead.
 
 Pool buffer size, prefetch depth, and memory budgets are computed automatically from your hardware profile — no manual tuning needed.
 
 ## Performance
 
-Reference benchmarks on **M1 Max, 32 GB unified memory, ~5.1 GB/s NVMe sequential read** (pre-port Metal build). Windows/Linux results (Vulkan / CUDA) follow below; see [CHANGELOG.md](CHANGELOG.md) for details.
-
-| Model | Size | GPU | NVMe | Mode | Hypura | llama.cpp | Notes |
-|---|---|---|---|---|---|---|---|
-| Qwen 2.5 14B Q4_K_M | 8.4 GB | 8.4 GB | — | full-resident | **21 tok/s** | ~21 tok/s | Fits in GPU; no overhead |
-| Mixtral 8x7B Q5_K_M | 30.9 GB | 1.1 GB | 29.8 GB | expert-streaming | **2.2 tok/s** | **OOM** | All layers on GPU; 99.5% cache hit rate |
-| Llama 3.3 70B Q4_K_M | 39.6 GB | 7.8 GB | 31.8 GB | dense-FFN-streaming | **0.3 tok/s** | **OOM** | All layers on GPU; dynamic 24-slot pool, 7-layer prefetch |
+Measured on rented Linux GPU machines (CUDA and Vulkan builds); see [CHANGELOG.md](CHANGELOG.md) for details.
 
 ### Linux + CUDA (RunPod, RTX PRO 6000 Blackwell MIG 1g.24gb)
 
@@ -149,15 +144,13 @@ Mistral 5 Nano, 128K context): two tool calls, then an HTML report.
 | 3: report (43–45K-token prompt) | 135 s prefill (cache lost), 5,117 tok at 38.8 tok/s | 6.7 s prefill (only 7,924 new tokens), 1,042 tok at 36.7 tok/s |
 | Server time | **~392 s** | **~100 s** |
 
-**Key takeaway:** For models that fit in memory, Hypura adds zero overhead. For models that don't fit, Hypura is the difference between "runs" and "crashes." Expert-streaming on Mixtral achieves usable interactive speeds by keeping only non-expert tensors on GPU and exploiting MoE sparsity (only 2/8 experts fire per token). Dense FFN-streaming extends this to non-MoE models like Llama 70B. Pool sizes and prefetch depth scale automatically with available memory.
+**Key takeaway:** MoE models far larger than VRAM stay interactive: Mistral 5 Nano (53 GB) decodes at 36–37 tok/s on a 32 GB GPU and Qwen3.8-Flash-Next 125B (119 GB) at 20 tok/s, because every layer runs on the GPU and only the routed experts of some layers sit in RAM. Memory budgets, thread counts and prefill batch size are chosen automatically.
 
 ## 🎬 Real-World Agent Demos & Workflows
 
 Hypura has been verified in production agentic workflows (retrieving and analyzing live weather station telemetry and executing multi-turn tool calls):
 
 - 📺 **[Local AI Agent Builds Station Reports | Qwen 4 35B on 24GB CUDA GPU | Hypura](https://youtu.be/9K1WtFl19i4)** — The CumulusAI agent app (Windows) uses Qwen 4 35B-A3B on a rented RTX PRO 6000 MIG 24 GB slice (CUDA) to find the lowest temperature and build last-update statistics as HTML reports.
-- 📺 **[CumulusAI + Hypura: Gemma 4 26B Checks Datalogger Flash Space](https://youtu.be/6BRQYrkONqg)** — Live diagnostic check of remote meteorological station storage via cloud API.
-- 📺 **[CumulusAI + Hypura: Run an Oversized Qwen 3.8 27B on Mac mini M4 Pro](https://youtu.be/brzBlL2LutQ)** — Multi-station telemetry queries, temperature filtering, reasoning, and chart formatting on 24GB Unified RAM.
 - 📺 **[Tealkit + Hypura: Cross-Platform Native Agent Workflow](https://youtu.be/i28xrFum3KM)** — Windows 11 client orchestrating multi-step agent actions over LAN to a Hypura inference server.
 
 See **[docs/REAL_WORLD_TESTS.md](docs/REAL_WORLD_TESTS.md)** for detailed model evaluations and agent benchmarks.
