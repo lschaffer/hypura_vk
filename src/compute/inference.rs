@@ -41,12 +41,20 @@ impl Default for InferenceConfig {
     fn default() -> Self {
         Self {
             n_ctx: 4096,
-            n_batch: 512,
+            n_batch: env_u32("HYPURA_BATCH").unwrap_or(512),
             n_threads: num_performance_cores(),
             sampling: SamplingParams::default(),
             op_offload_partial: false,
         }
     }
+}
+
+/// Positive integer from an environment variable (tuning overrides).
+fn env_u32(name: &str) -> Option<u32> {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|&v| v > 0)
 }
 
 /// `n_ubatch` used for partially offloaded models (with or without `op_offload`).
@@ -1033,11 +1041,15 @@ pub fn generate_from_loaded(
     let op_offload = loaded.all_layers_on_gpu || loaded.config.op_offload_partial;
     // Partial offload keeps ubatch at 256: under `op_offload` the worst-case logits
     // buffer (`n_ubatch * vocab * 4`) lives in VRAM, which small cards can't spare.
-    let default_ubatch = if loaded.all_layers_on_gpu {
-        n_batch
-    } else {
-        n_batch.min(PARTIAL_OFFLOAD_UBATCH)
-    };
+    // `HYPURA_UBATCH` overrides (large GPUs prefill faster with 1024-4096).
+    let default_ubatch =
+        env_u32("HYPURA_UBATCH")
+            .map(|u| u.min(n_batch))
+            .unwrap_or(if loaded.all_layers_on_gpu {
+                n_batch
+            } else {
+                n_batch.min(PARTIAL_OFFLOAD_UBATCH)
+            });
 
     let tokens = loaded.model.tokenize(prompt, true, true);
     let prompt_len = tokens.len() as u32;
