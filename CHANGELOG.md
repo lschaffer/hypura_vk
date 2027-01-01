@@ -71,6 +71,11 @@ generation and **~2,800–3,200 tok/s** prefill, driving the CumulusAI agent app
   Nemotron-style) checkpoint 32 tokens before the generation prompt, which the
   next turn re-renders differently. 3-turn agent chat (23K → 38K tokens):
   Mistral 5 Nano **131 → 33 s**, later turns prefill only the new tokens.
+- **Prompts longer than the context are rejected** with HTTP 400
+  `context_length_exceeded` (OpenAI error format; Ollama endpoints return
+  `{"error": …}`) before anything is prefilled. They used to be cut from the
+  start, silently dropping the system prompt and tool definitions (an agent
+  sent 169K tokens to a 128K context and waited ~100 s for a broken answer).
 
 #### Chat, reasoning & sampling
 
