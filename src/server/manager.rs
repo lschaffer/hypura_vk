@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use crate::compute::inference::{
     auto_prefill_batch, compute_gpu_budget, gpu_layers_from_placement, load_model,
-    moe_cpu_experts_layout,
+    moe_cpu_experts_layout, MOE_CPU_EXPERTS_MAX_THREADS,
     op_offload_compute_reserve, should_op_offload_partial, InferenceConfig, LoadedModel,
     PARTIAL_OFFLOAD_UBATCH,
 };
@@ -267,12 +267,20 @@ impl ModelManager {
             None => gpu_layers_from_placement(&plan, &gguf, gpu_budget),
         };
 
-        let config = InferenceConfig {
+        let mut config = InferenceConfig {
             n_ctx: context_size,
             op_offload_partial,
-            cpu_tensor_override: moe_layout.map(|l| l.override_regex),
             ..InferenceConfig::default()
         };
+        if let Some(layout) = moe_layout {
+            // Each token hands over GPU -> CPU -> GPU once per RAM-expert layer, and
+            // every hand-over is a barrier across all CPU threads. 125B-A6B on a
+            // 48-core VM: 48 threads 4.3, 24: 9.5, 12: 15.9, 8: 20.6 tok/s.
+            if std::env::var_os("HYPURA_THREADS").is_none() {
+                config.n_threads = config.n_threads.min(MOE_CPU_EXPERTS_MAX_THREADS);
+            }
+            config.cpu_tensor_override = Some(layout.override_regex);
+        }
 
         let log_mark = crate::telemetry::logbuf::next_seq();
         let mut loaded = load_model(&model_entry.path, &config, n_gpu_layers, &plan, &gguf)?;

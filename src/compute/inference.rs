@@ -63,6 +63,9 @@ impl Default for InferenceConfig {
 /// of the first `cpu_layers` layers stay in RAM, as few as the budget allows.
 /// Attention, shared experts and the KV cache then run on the GPU for all
 /// layers; the CPU only computes the few active experts of those layers.
+/// Default thread cap under [`moe_cpu_experts_layout`] (`HYPURA_THREADS` overrides).
+pub const MOE_CPU_EXPERTS_MAX_THREADS: i32 = 8;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoeCpuExperts {
     pub n_gpu_layers: i32,
@@ -2807,12 +2810,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_auto_prefill_batch_by_vram_and_context() {
+    fn discrete_hw(vram_gib: u64) -> HardwareProfile {
         use crate::profiler::types::{
             CpuProfile, GpuBackend, GpuProfile, MemoryProfile, SystemInfo,
         };
-        let hw_with = |vram_gib: u64| HardwareProfile {
+        HardwareProfile {
             profile_version: crate::profiler::types::PROFILE_VERSION,
             timestamp: chrono::Utc::now(),
             system: SystemInfo {
@@ -2846,16 +2848,79 @@ mod tests {
                 has_avx2: true,
                 int8_gflops: 100.0,
             },
+        }
+    }
+
+    #[test]
+    fn test_moe_cpu_experts_layout_keeps_fewest_expert_layers_in_ram() {
+        // 4 layers: 1 GiB attention + 3 GiB experts each; 6 GiB budget.
+        let mut tensors = Vec::new();
+        for l in 0..4u32 {
+            for (name, gib) in [("attn_qkv", 1u64), ("ffn_up_exps", 2), ("ffn_down_exps", 1)] {
+                tensors.push(TensorInfo {
+                    name: format!("blk.{l}.{name}.weight"),
+                    dimensions: vec![4096, 4096],
+                    dtype: GgmlType::Q4K,
+                    offset: 0,
+                    size_bytes: gib << 30,
+                    layer_index: Some(l),
+                });
+            }
+        }
+        let gguf = GgufFile {
+            version: 3,
+            metadata: Default::default(),
+            tensors,
+            data_offset: 0,
         };
-        let rtx5090 = hw_with(32);
+        let meta = ModelMetadata {
+            architecture: "qwen4exp".into(),
+            parameter_count: 0,
+            context_length: 4096,
+            embedding_dim: 4096,
+            num_layers: 4,
+            num_heads: 32,
+            num_kv_heads: 8,
+            vocab_size: 1000,
+            quantization: None,
+            is_moe: true,
+            num_experts: Some(64),
+            num_experts_used: Some(4),
+            kv_layout: None,
+            linear_attn_hybrid: false,
+        };
+
+        // 4 GiB attention + 3 GiB experts per GPU layer <= 7 GiB: one layer's
+        // experts stay on the GPU, those of layers 0-2 go to RAM.
+        let layout = moe_cpu_experts_layout(&gguf, &meta, &discrete_hw(32), 7 << 30).unwrap();
+        assert_eq!(layout.n_gpu_layers, 5);
+        assert_eq!(layout.cpu_layers, 3);
+        assert!(layout.override_regex.contains(r"blk\.2\.ffn_down_exps\.weight"));
+        assert!(!layout.override_regex.contains(r"blk\.3\."));
+        assert!(!layout.override_regex.contains("attn"));
+
+        // Everything fits, dense model, or unified memory: no override.
+        assert!(moe_cpu_experts_layout(&gguf, &meta, &discrete_hw(32), 16 << 30).is_none());
+        let dense = ModelMetadata { is_moe: false, ..meta.clone() };
+        assert!(moe_cpu_experts_layout(&gguf, &dense, &discrete_hw(32), 7 << 30).is_none());
+        let mut apu = discrete_hw(32);
+        apu.memory.is_unified = true;
+        assert!(moe_cpu_experts_layout(&gguf, &meta, &apu, 7 << 30).is_none());
+        // Not even attention fits.
+        assert!(moe_cpu_experts_layout(&gguf, &meta, &discrete_hw(32), 3 << 30).is_none());
+    }
+
+    #[test]
+    fn test_auto_prefill_batch_by_vram_and_context() {
+        let rtx5090 = discrete_hw(32);
         assert_eq!(auto_prefill_batch(&rtx5090, 65536, true), 2048);
         assert_eq!(auto_prefill_batch(&rtx5090, 131072, true), 2048);
         // 256K context: attention scratch would exceed 5% of VRAM at 2048.
         assert_eq!(auto_prefill_batch(&rtx5090, 262144, true), 1024);
         // Partially offloaded models keep 512.
         assert_eq!(auto_prefill_batch(&rtx5090, 8192, false), 512);
-        assert_eq!(auto_prefill_batch(&hw_with(16), 32768, true), 1024);
-        assert_eq!(auto_prefill_batch(&hw_with(8), 8192, true), 512);
+        assert_eq!(auto_prefill_batch(&discrete_hw(16), 32768, true), 1024);
+        assert_eq!(auto_prefill_batch(&discrete_hw(8), 8192, true), 512);
     }
 
     #[test]

@@ -40,6 +40,20 @@ generation and **~2,800–3,200 tok/s** prefill, driving the CumulusAI agent app
   list. Qwen 4: 40 → 42 GPU layers incl. `output.weight`; **51 → 90 tok/s**
   generation, **765 → 3,200 tok/s** prefill.
 - Experimental `HYPURA_OP_OFFLOAD=1` (prefill op-offload on discrete GPUs).
+- **Auto-sized prefill batch:** 2048 on GPUs with ≥20 GB, 1024 on ≥12 GB,
+  else 512, halved while the attention scratch for the context would exceed
+  5% of VRAM; partially offloaded models keep 512. Override with `--batch`,
+  the dashboard / tray settings, a model profile or `HYPURA_BATCH`. Qwen 4
+  35B-A3B on an RTX 5090 (CUDA): prefill **8,200–9,600 → 11,100–13,700
+  tok/s**; a 154K-token prompt at 256K context prefills in 14 s (batch 1024).
+- **MoE models larger than VRAM on discrete GPUs:** all layers go to the GPU
+  and only the routed-expert tensors of the first layers stay in RAM (as few
+  as fit; like llama.cpp's `--n-cpu-moe`), instead of splitting whole layers.
+  CPU threads are capped at 8 in this layout, since every RAM-expert layer is
+  a GPU↔CPU hand-off that synchronises all threads (`HYPURA_THREADS`
+  overrides; `HYPURA_MOE_CPU_EXPERTS=0` restores the layer split).
+  Qwen3.8-Flash-Next 125B-A6B (119 GB) on an RTX 5090 32 GB + 84 GB RAM:
+  decode **12.5 → 20.6 tok/s**.
 
 #### Chat, reasoning & sampling
 
