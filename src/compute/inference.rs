@@ -201,10 +201,11 @@ pub fn op_offload_compute_reserve(gguf: &GgufFile, metadata: &ModelMetadata, n_u
 }
 
 /// VRAM for GPU prefill in the MoE RAM-expert layout: each offloaded expert
-/// matmul stages one expert tensor (double-buffered), plus activations that
+/// matmul stages one expert tensor in VRAM, plus activations that
 /// grow with the micro-batch. Prompt prefill only requests the last token's
 /// logits, so no `n_ubatch × vocab` buffer (2 GiB for Mistral 5 Nano's 262K
-/// vocab). Mistral 5 Nano at ubatch 2048 measured +1.9 GiB over decode-only.
+/// vocab). Part of the need is already covered by the runtime reserve: Mistral
+/// 5 Nano at ubatch 2048 peaked at 30.2 of 32.6 GB without any extra reserve.
 pub fn moe_prefill_offload_reserve(gguf: &GgufFile, n_ubatch: u32) -> u64 {
     let largest_expert = gguf
         .tensors
@@ -213,7 +214,7 @@ pub fn moe_prefill_offload_reserve(gguf: &GgufFile, n_ubatch: u32) -> u64 {
         .map(|t| t.size_bytes)
         .max()
         .unwrap_or(0);
-    2 * largest_expert + n_ubatch as u64 * 256 * 1024
+    largest_expert + n_ubatch as u64 * 128 * 1024
 }
 
 /// Whether this hardware/model can use `op_offload` with a partially offloaded
