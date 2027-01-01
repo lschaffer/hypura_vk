@@ -4,42 +4,12 @@ All notable changes to the **Hypura** project are documented in this file.
 
 ---
 
-## [Unreleased]
+## [0.2.1] - 2027-01-01
 
-### 🐧 Linux, CUDA & rented GPUs — Qwen 4 at 90 tok/s on a 24 GB MIG slice
+### MoE models larger than VRAM, faster prefill, agent prompt cache
 
-Validated on a RunPod RTX PRO 6000 Blackwell MIG 1g.24gb pod (CUDA 13.2):
-Qwen 4 35B-A3B Q4_K_M runs with all 42 layers on the GPU at **88–90 tok/s**
-generation and **~2,800–3,200 tok/s** prefill, driving the CumulusAI agent app
-(Windows) through an SSH tunnel. Demo: <https://youtu.be/9K1WtFl19i4>.
+Measured on a rented RTX 5090 32 GB (84 GB RAM, 48 cores, CUDA build).
 
-#### Build & platforms
-
-- **Linux build** fixed and documented: link `libstdc++` (not `libc++`) on
-  Linux; Ubuntu 24.04 package list (`glslc`, `spirv-headers`);
-  `scripts/linux_setup.sh` installs deps + Rust, checks Vulkan/CUDA and builds.
-- **Optional CUDA backend:** `HYPURA_GPU_BACKEND=cuda` (default arch `native`,
-  `CMAKE_CUDA_ARCHITECTURES` overrides). Works on MIG slices, which do not
-  support Vulkan.
-- **llama.cpp 38b9cad71 → 80d05b1e6** (same as upstream Hypura 0.3.8): Qwen 4
-  (`qwen4exp` graph, `qwen4` pre-tokenizer). The new Vulkan backend's runtime
-  shader codegen needs `shaderc_combined`, now linked when built.
-- **Containers:** RAM and CPU limits come from cgroups (a 31 GB / 6.8-CPU pod
-  was profiled as 1 TB / 256 cores); `cmake --build` gets an explicit job count
-  (it ran ~100 nvcc jobs and the OOM killer took down the server).
-- **Threads** default to physical cores (all logical CPUs: 0.3 vs 20 tok/s in
-  WSL2); `HYPURA_THREADS` overrides.
-
-#### Placement & performance
-
-- GPU budget reserves the real sliding-window KV size (Gemma 3/4) and scales
-  the runtime reserve with VRAM on discrete cards (8%, ≥1.5 GB; was a fixed
-  3.8 GB that left 4.7 GB of a 24 GB card idle).
-- Hybrid recurrent / linear-attention models detected from GGUF metadata
-  (`full_attention_interval`, `recurrent_layers`, `ssm.*`) instead of a name
-  list. Qwen 4: 40 → 42 GPU layers incl. `output.weight`; **51 → 90 tok/s**
-  generation, **765 → 3,200 tok/s** prefill.
-- Experimental `HYPURA_OP_OFFLOAD=1` (prefill op-offload on discrete GPUs).
 - **Auto-sized prefill batch:** 2048 on GPUs with ≥20 GB, 1024 on ≥12 GB,
   else 512, halved while the attention scratch for the context would exceed
   5% of VRAM; partially offloaded models keep 512. Override with `--batch`,
@@ -77,6 +47,44 @@ generation and **~2,800–3,200 tok/s** prefill, driving the CumulusAI agent app
   start, silently dropping the system prompt and tool definitions (an agent
   sent 169K tokens to a 128K context and waited ~100 s for a broken answer).
 
+---
+
+## [0.2.0] - 2026-12-30
+
+### 🐧 Linux, CUDA & rented GPUs — Qwen 4 at 90 tok/s on a 24 GB MIG slice
+
+Validated on a RunPod RTX PRO 6000 Blackwell MIG 1g.24gb pod (CUDA 13.2):
+Qwen 4 35B-A3B Q4_K_M runs with all 42 layers on the GPU at **88–90 tok/s**
+generation and **~2,800–3,200 tok/s** prefill, driving the CumulusAI agent app
+(Windows) through an SSH tunnel. Demo: <https://youtu.be/9K1WtFl19i4>.
+
+#### Build & platforms
+
+- **Linux build** fixed and documented: link `libstdc++` (not `libc++`) on
+  Linux; Ubuntu 24.04 package list (`glslc`, `spirv-headers`);
+  `scripts/linux_setup.sh` installs deps + Rust, checks Vulkan/CUDA and builds.
+- **Optional CUDA backend:** `HYPURA_GPU_BACKEND=cuda` (default arch `native`,
+  `CMAKE_CUDA_ARCHITECTURES` overrides). Works on MIG slices, which do not
+  support Vulkan.
+- **llama.cpp 38b9cad71 → 80d05b1e6** (same as upstream Hypura 0.3.8): Qwen 4
+  (`qwen4exp` graph, `qwen4` pre-tokenizer). The new Vulkan backend's runtime
+  shader codegen needs `shaderc_combined`, now linked when built.
+- **Containers:** RAM and CPU limits come from cgroups (a 31 GB / 6.8-CPU pod
+  was profiled as 1 TB / 256 cores); `cmake --build` gets an explicit job count
+  (it ran ~100 nvcc jobs and the OOM killer took down the server).
+- **Threads** default to physical cores (all logical CPUs: 0.3 vs 20 tok/s in
+  WSL2); `HYPURA_THREADS` overrides.
+
+#### Placement & performance
+
+- GPU budget reserves the real sliding-window KV size (Gemma 3/4) and scales
+  the runtime reserve with VRAM on discrete cards (8%, ≥1.5 GB; was a fixed
+  3.8 GB that left 4.7 GB of a 24 GB card idle).
+- Hybrid recurrent / linear-attention models detected from GGUF metadata
+  (`full_attention_interval`, `recurrent_layers`, `ssm.*`) instead of a name
+  list. Qwen 4: 40 → 42 GPU layers incl. `output.weight`; **51 → 90 tok/s**
+  generation, **765 → 3,200 tok/s** prefill.
+- Experimental `HYPURA_OP_OFFLOAD=1` (prefill op-offload on discrete GPUs).
 #### Chat, reasoning & sampling
 
 - **Model-embedded chat templates:** families without a built-in prompt format
