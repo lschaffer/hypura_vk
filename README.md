@@ -89,7 +89,7 @@ Pool buffer size, prefetch depth, and memory budgets are computed automatically 
 
 ## Performance
 
-All benchmarks on **M1 Max, 32 GB unified memory, ~5.1 GB/s NVMe sequential read** (pre-port reference build; the Windows/Linux Vulkan port targets feature parity and has not been re-benchmarked yet — see [CHANGELOG.md](CHANGELOG.md)).
+Reference benchmarks on **M1 Max, 32 GB unified memory, ~5.1 GB/s NVMe sequential read** (pre-port Metal build). Windows/Linux results (Vulkan / CUDA) follow below; see [CHANGELOG.md](CHANGELOG.md) for details.
 
 | Model | Size | GPU | NVMe | Mode | Hypura | llama.cpp | Notes |
 |---|---|---|---|---|---|---|---|
@@ -111,6 +111,25 @@ card's memory bandwidth), 28 GB RAM / 6 vCPU container, CUDA 13.2 build
 ![CumulusAI (Windows) generating an HTML station report with Qwen 4 35B-A3B served by Hypura on a RunPod CUDA pod; Hypura web dashboard on the right](docs/images/hypura_vk_qwen4_runpod_24g_cuda.png)
 
 *CumulusAI (Windows) calls tools and renders a station-status report with Qwen 4 35B-A3B running in Hypura on the pod (reached through an SSH tunnel); right: Hypura's web dashboard.*
+
+### Linux + CUDA (SimplePod, RTX 5090 32 GB)
+
+Rented VPS: RTX 5090 32 GB, 48 cores, 84 GB RAM, Ubuntu 24.04, CUDA build,
+default settings (auto prefill batch, auto thread counts). MoE models larger
+than VRAM keep all layers on the GPU and only the routed experts of the first
+layers in RAM; the "before" numbers are the previous whole-layer split.
+
+| Model | Size | GPU | RAM | Context | Generation | Prefill | Notes |
+|---|---|---|---|---|---|---|---|
+| Qwen 4 35B-A3B Q4_K_M | 33.6 GB | 19.7 GB | 13.4 GB | 64K | **231 tok/s** | **11,100–13,700 tok/s** | Fully on GPU; auto batch 2048 (was 8,200–9,600 tok/s at 512) |
+| Qwen 4 35B-A3B Q4_K_M | 33.6 GB | 19.7 GB | 13.4 GB | 256K | **166 tok/s** | **11,100 tok/s** | 154K-token prompt prefilled in 14 s; auto batch 1024 |
+| Qwen 4 35B-A3B Q4_K_M (Vulkan) | 33.6 GB | 19.7 GB | 13.4 GB | 64K | **148 tok/s** | **8,100–8,400 tok/s** | Vulkan build, batch 4096 |
+| Mistral 5 Nano 95B-A7B Q4_K_M | 53.0 GB | 26.6 GB | 21.1 GB | 32K | **39.8 tok/s** (before 15.9) | **317–332 tok/s** (before 154–170) | Experts of 19/41 layers in RAM |
+| Qwen3.8-Flash-Next 125B-A6B Q4_K_M | 119 GB | 30.5 GB | ~89 GB (mmap) | 16K | **20.3 tok/s** (before 12.5) | — | Experts of 32/48 layers in RAM; short prompt |
+
+Decode threads are capped at 8 when experts run on the CPU: every RAM-expert
+layer is a GPU↔CPU hand-off that synchronises all threads (125B: 48 threads
+4.3, 24: 9.5, 12: 15.9, 8: 20.6 tok/s). Prefill keeps every core.
 
 **Key takeaway:** For models that fit in memory, Hypura adds zero overhead. For models that don't fit, Hypura is the difference between "runs" and "crashes." Expert-streaming on Mixtral achieves usable interactive speeds by keeping only non-expert tensors on GPU and exploiting MoE sparsity (only 2/8 experts fire per token). Dense FFN-streaming extends this to non-MoE models like Llama 70B. Pool sizes and prefetch depth scale automatically with available memory.
 
