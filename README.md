@@ -124,12 +124,20 @@ layers in RAM; the "before" numbers are the previous whole-layer split.
 | Qwen 4 35B-A3B Q4_K_M | 33.6 GB | 19.7 GB | 13.4 GB | 64K | **231 tok/s** | **11,100–13,700 tok/s** | Fully on GPU; auto batch 2048 (was 8,200–9,600 tok/s at 512) |
 | Qwen 4 35B-A3B Q4_K_M | 33.6 GB | 19.7 GB | 13.4 GB | 256K | **166 tok/s** | **11,100 tok/s** | 154K-token prompt prefilled in 14 s; auto batch 1024 |
 | Qwen 4 35B-A3B Q4_K_M (Vulkan) | 33.6 GB | 19.7 GB | 13.4 GB | 64K | **148 tok/s** | **8,100–8,400 tok/s** | Vulkan build, batch 4096 |
-| Mistral 5 Nano 95B-A7B Q4_K_M | 53.0 GB | 26.6 GB | 21.1 GB | 32K | **39.8 tok/s** (before 15.9) | **317–332 tok/s** (before 154–170) | Experts of 19/41 layers in RAM |
-| Qwen3.8-Flash-Next 125B-A6B Q4_K_M | 119 GB | 30.5 GB | ~89 GB (mmap) | 16K | **20.3 tok/s** (before 12.5) | — | Experts of 32/48 layers in RAM; short prompt |
+| Mistral 5 Nano 95B-A7B Q4_K_M | 53.0 GB | 26 GB | 22 GB | 32K | **36–37 tok/s** (before 15.9) | **1,700–1,740 tok/s** (before 154–170) | Experts of 20/41 layers in RAM; prefill streams them to the GPU |
+| Mistral 5 Nano 95B-A7B Q4_K_M (Vulkan) | 53.0 GB | 26 GB | 22 GB | 32K | **28.6 tok/s** | **~300 tok/s** | Vulkan build; GPU prefill off by default (see below) |
+| Qwen3.8-Flash-Next 125B-A6B Q4_K_M | 119 GB | 30.5 GB | ~89 GB (mmap) | 16K | **20.3 tok/s** (before 12.5) | — | Experts of 32/48 layers in RAM; short prompt, measured before GPU prefill |
 
 Decode threads are capped at 8 when experts run on the CPU: every RAM-expert
 layer is a GPU↔CPU hand-off that synchronises all threads (125B: 48 threads
-4.3, 24: 9.5, 12: 15.9, 8: 20.6 tok/s). Prefill keeps every core.
+4.3, 24: 9.5, 12: 15.9, 8: 20.6 tok/s). Prefill keeps every core, and on CUDA
+streams the RAM experts to the GPU in 2048-token micro-batches. On Vulkan that
+also slows decode (27.9 → 17.8 tok/s), so there it is opt-in
+(`HYPURA_OP_OFFLOAD=1`, prefill 291 → 780 tok/s).
+
+Multi-turn agent chats reuse the cached prompt prefix even when the context
+grows, so follow-up turns only prefill the new tokens. A 3-turn chat growing
+from 23K to 38K tokens takes 33 s on Mistral 5 Nano (131 s before).
 
 **Key takeaway:** For models that fit in memory, Hypura adds zero overhead. For models that don't fit, Hypura is the difference between "runs" and "crashes." Expert-streaming on Mixtral achieves usable interactive speeds by keeping only non-expert tensors on GPU and exploiting MoE sparsity (only 2/8 experts fire per token). Dense FFN-streaming extends this to non-MoE models like Llama 70B. Pool sizes and prefetch depth scale automatically with available memory.
 

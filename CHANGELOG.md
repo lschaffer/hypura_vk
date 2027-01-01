@@ -57,6 +57,20 @@ generation and **~2,800–3,200 tok/s** prefill, driving the CumulusAI agent app
   - Mistral 5 Nano 95B-A7B Q4_K_M (53 GB), 32K prompt: prefill
     **154 → 317 tok/s**, decode **15.9 → 39.8 tok/s**.
   - Qwen3.8-Flash-Next 125B-A6B (119 GB): decode **12.5 → 20.6 tok/s**.
+- **GPU prefill for the MoE layout (CUDA):** large prefill micro-batches
+  stream the RAM experts to the GPU (llama.cpp `op_offload`, ubatch from the
+  auto batch size) with VRAM reserved for it when choosing the expert split
+  (ubatch 4096 without a reserve ran out of memory). Mistral 5 Nano: prefill
+  **317 → 1,700–1,740 tok/s**, decode 39.8 → 36–37 tok/s (one more expert
+  layer in RAM). Off by default on Vulkan, which offloads decode ops too
+  (decode 27.9 → 17.8 tok/s); `HYPURA_OP_OFFLOAD=1` / `0` forces it.
+- **Prompt cache survives context growth:** the per-request KV context grows
+  with the conversation, and each resize threw away the cached prefix, so agent
+  turns re-prefilled everything. The prefix is now carried into the new
+  context, which also grows in larger steps. Hybrid recurrent models (Qwen 4,
+  Nemotron-style) checkpoint 32 tokens before the generation prompt, which the
+  next turn re-renders differently. 3-turn agent chat (23K → 38K tokens):
+  Mistral 5 Nano **131 → 33 s**, later turns prefill only the new tokens.
 
 #### Chat, reasoning & sampling
 
