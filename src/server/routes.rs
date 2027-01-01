@@ -8,7 +8,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::compute::inference::{GenerateFromLoadedParams, GenerationResult};
+use crate::compute::inference::{
+    check_prompt_fits, ContextLengthExceeded, GenerateFromLoadedParams, GenerationResult,
+    LoadedModel,
+};
 use crate::server::chat::build_chat_prompt;
 use crate::server::manager::ModelManager;
 use crate::server::ollama_types::*;
@@ -313,6 +316,7 @@ async fn generate_handler(
 
     let (token_tx, token_rx) = mpsc::unbounded_channel();
     let (result_tx, result_rx) = oneshot::channel::<GenerationResult>();
+    let (admit_tx, admit_rx) = oneshot::channel::<AdmitResult>();
     let telemetry = state.telemetry.clone();
 
     let manager_for_perf = state.manager.clone();
@@ -320,6 +324,9 @@ async fn generate_handler(
         let mut model = loaded.lock().unwrap();
         if token_tx.is_closed() {
             tracing::info!("Client disconnected while waiting for model lock; skipping generate");
+            return;
+        }
+        if !admit(&model, &prompt, admit_tx) {
             return;
         }
         let params = GenerateFromLoadedParams {
@@ -340,6 +347,10 @@ async fn generate_handler(
             }
         }
     });
+
+    if let Ok(Err(e)) = admit_rx.await {
+        return context_exceeded_response(&e, ApiFlavor::Ollama);
+    }
 
     if req.stream {
         let body =
@@ -397,6 +408,7 @@ async fn chat_handler(
     let sampling = build_sampling(&req.options);
     let (token_tx, token_rx) = mpsc::unbounded_channel();
     let (result_tx, result_rx) = oneshot::channel::<GenerationResult>();
+    let (admit_tx, admit_rx) = oneshot::channel::<AdmitResult>();
     let telemetry = state.telemetry.clone();
     let req_messages = req.messages;
     let req_tools = req.tools;
@@ -437,6 +449,9 @@ async fn chat_handler(
                 is_eog: false,
             });
         }
+        if !admit(&model, &prompt, admit_tx) {
+            return;
+        }
         let params = GenerateFromLoadedParams {
             prompt: &prompt,
             sampling: &sampling,
@@ -455,6 +470,10 @@ async fn chat_handler(
             }
         }
     });
+
+    if let Ok(Err(e)) = admit_rx.await {
+        return context_exceeded_response(&e, ApiFlavor::Ollama);
+    }
 
     if req.stream {
         let body = streaming::ndjson_chat_stream(model_name, token_rx, result_rx, request_start, 0);
@@ -769,6 +788,7 @@ async fn v1_chat_completions_handler(
 
     let (token_tx, token_rx) = mpsc::unbounded_channel();
     let (result_tx, result_rx) = oneshot::channel::<GenerationResult>();
+    let (admit_tx, admit_rx) = oneshot::channel::<AdmitResult>();
     // Streaming clients get prefill progress chunks (`hypura_status`).
     let (progress_tx, progress_rx) = if req.stream {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -830,6 +850,9 @@ async fn v1_chat_completions_handler(
                 is_eog: false,
             });
         }
+        if !admit(&model, &prompt, admit_tx) {
+            return;
+        }
         let params = GenerateFromLoadedParams {
             prompt: &prompt,
             sampling: &sampling,
@@ -848,6 +871,10 @@ async fn v1_chat_completions_handler(
             }
         }
     });
+
+    if let Ok(Err(e)) = admit_rx.await {
+        return context_exceeded_response(&e, ApiFlavor::OpenAi);
+    }
 
     if req.stream {
         let body = streaming::sse_openai_chat_stream(
@@ -988,6 +1015,7 @@ async fn v1_completions_handler(
     let prompt = req.prompt;
     let (token_tx, token_rx) = mpsc::unbounded_channel();
     let (result_tx, result_rx) = oneshot::channel::<GenerationResult>();
+    let (admit_tx, admit_rx) = oneshot::channel::<AdmitResult>();
     let telemetry = state.telemetry.clone();
 
     let manager_for_perf = state.manager.clone();
@@ -997,6 +1025,9 @@ async fn v1_completions_handler(
             tracing::info!(
                 "Client disconnected while waiting for model lock; skipping OpenAI completion"
             );
+            return;
+        }
+        if !admit(&model, &prompt, admit_tx) {
             return;
         }
         let params = GenerateFromLoadedParams {
@@ -1017,6 +1048,10 @@ async fn v1_completions_handler(
             }
         }
     });
+
+    if let Ok(Err(e)) = admit_rx.await {
+        return context_exceeded_response(&e, ApiFlavor::OpenAi);
+    }
 
     if req.stream {
         let body = streaming::sse_openai_completion_stream(
@@ -1069,6 +1104,41 @@ async fn v1_completions_handler(
 
         Json(resp).into_response()
     }
+}
+
+/// Whether the prompt fits the context; sent by the generation task before any
+/// token, so the handler can still answer with an HTTP error.
+type AdmitResult = Result<(), ContextLengthExceeded>;
+
+fn admit(model: &LoadedModel, prompt: &str, admit_tx: oneshot::Sender<AdmitResult>) -> bool {
+    let fits = check_prompt_fits(model, prompt);
+    if let Err(ref e) = fits {
+        tracing::warn!("Rejected request: {e}");
+    }
+    let ok = fits.is_ok();
+    let _ = admit_tx.send(fits);
+    ok
+}
+
+#[derive(Clone, Copy)]
+enum ApiFlavor {
+    Ollama,
+    OpenAi,
+}
+
+fn context_exceeded_response(e: &ContextLengthExceeded, flavor: ApiFlavor) -> Response {
+    let body = match flavor {
+        ApiFlavor::OpenAi => serde_json::json!({
+            "error": {
+                "message": e.to_string(),
+                "type": "invalid_request_error",
+                "param": "messages",
+                "code": "context_length_exceeded"
+            }
+        }),
+        ApiFlavor::Ollama => serde_json::json!({ "error": e.to_string() }),
+    };
+    (StatusCode::BAD_REQUEST, Json(body)).into_response()
 }
 
 fn uuid_simple() -> String {

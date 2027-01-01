@@ -291,6 +291,45 @@ struct StateCheckpoint {
     state_bytes: Arc<Vec<u8>>,
 }
 
+/// A prompt longer than the loaded context. Returned to clients as an error
+/// instead of cutting the start of the prompt, which drops the system prompt and
+/// tool definitions (an agent sent 169K tokens to a 128K context).
+#[derive(Debug, Clone)]
+pub struct ContextLengthExceeded {
+    pub prompt_tokens: usize,
+    pub max_prompt_tokens: usize,
+    pub n_ctx: u32,
+}
+
+impl std::fmt::Display for ContextLengthExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "This model's context is {} tokens, but the prompt has {} tokens (at most {} fit, leaving room for the answer). Shorten the conversation or restart the server with a larger --context.",
+            self.n_ctx, self.prompt_tokens, self.max_prompt_tokens
+        )
+    }
+}
+
+impl std::error::Error for ContextLengthExceeded {}
+
+/// Tokens kept free for the answer when checking prompt length.
+const MIN_ANSWER_TOKENS: u32 = 64;
+
+/// Checks that `prompt` fits the loaded context (see [`ContextLengthExceeded`]).
+pub fn check_prompt_fits(loaded: &LoadedModel, prompt: &str) -> Result<(), ContextLengthExceeded> {
+    let prompt_tokens = loaded.model.tokenize(prompt, true, true).len();
+    let max_prompt_tokens = loaded.config.n_ctx.saturating_sub(MIN_ANSWER_TOKENS) as usize;
+    if prompt_tokens > max_prompt_tokens {
+        return Err(ContextLengthExceeded {
+            prompt_tokens,
+            max_prompt_tokens,
+            n_ctx: loaded.config.n_ctx,
+        });
+    }
+    Ok(())
+}
+
 /// Prompt tokens left after the prefill checkpoint (covers the generation prompt).
 const CHECKPOINT_TAIL_TOKENS: usize = 32;
 
@@ -1332,7 +1371,7 @@ pub fn generate_from_loaded(
     }
 
     // Process prompt (ensure prompt fits within effective context minus generation headroom)
-    let max_prompt_tokens = effective_ctx.saturating_sub(64) as usize;
+    let max_prompt_tokens = effective_ctx.saturating_sub(MIN_ANSWER_TOKENS) as usize;
     let eval_tokens = if tokens.len() > max_prompt_tokens {
         tracing::warn!(
             "Prompt length ({} tokens) exceeds context limit ({}). Truncating prompt from the beginning...",
