@@ -257,14 +257,19 @@ impl ModelManager {
             })
             .flatten();
         // Prefill streams the RAM experts to the GPU in large micro-batches
-        // (llama.cpp `op_offload`); decode is unaffected because the KV cache and
-        // all attention stay on the GPU. Mistral 5 Nano 95B-A7B on an RTX 5090:
-        // prefill 334 -> 1,814 tok/s at ubatch 2048, decode 38 tok/s either way.
-        // Its compute buffer needs VRAM (ubatch 4096 ran out of memory), so the
-        // expert split is recomputed with that reserve. `HYPURA_OP_OFFLOAD=0` disables.
-        let moe_prefill_ubatch = (moe_layout.is_some()
-            && std::env::var("HYPURA_OP_OFFLOAD").as_deref() != Ok("0"))
-        .then(|| auto_prefill_batch(&hardware, context_size, true));
+        // (llama.cpp `op_offload`). Mistral 5 Nano 95B-A7B on an RTX 5090, CUDA:
+        // prefill 334 -> 1,732 tok/s at ubatch 2048, decode 38 -> 36 tok/s. Vulkan
+        // offloads decode ops too (prefill 291 -> 780, decode 27.9 -> 17.8), so
+        // there it is opt-in. Its compute buffer needs VRAM (ubatch 4096 ran out
+        // of memory), so the expert split is recomputed with that reserve.
+        // `HYPURA_OP_OFFLOAD=1` / `0` forces it on / off.
+        let moe_gpu_prefill = match std::env::var("HYPURA_OP_OFFLOAD").as_deref() {
+            Ok("1") => true,
+            Ok("0") => false,
+            _ => crate::profiler::gpu::is_cuda_build(),
+        };
+        let moe_prefill_ubatch = (moe_layout.is_some() && moe_gpu_prefill)
+            .then(|| auto_prefill_batch(&hardware, context_size, true));
         if let Some(ubatch) = moe_prefill_ubatch {
             let reserve = moe_prefill_offload_reserve(&gguf, ubatch);
             moe_layout = moe_cpu_experts_layout(

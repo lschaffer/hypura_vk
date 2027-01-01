@@ -31,6 +31,20 @@ pub fn profile_gpu() -> anyhow::Result<Option<GpuProfile>> {
     }))
 }
 
+/// Whether this binary was built with the CUDA backend. Unlike `GpuProfile::backend`
+/// it never comes from a cached profile (Vulkan and CUDA builds share the cache).
+pub fn is_cuda_build() -> bool {
+    let reg_count = unsafe { hypura_sys::ggml_backend_reg_count() };
+    (0..reg_count).any(|i| {
+        let r = unsafe { hypura_sys::ggml_backend_reg_get(i) };
+        if r.is_null() {
+            return false;
+        }
+        let name_ptr = unsafe { hypura_sys::ggml_backend_reg_name(r) };
+        !name_ptr.is_null() && unsafe { CStr::from_ptr(name_ptr) }.to_string_lossy().contains("CUDA")
+    })
+}
+
 /// Query the ggml backend registry for the first available accelerator device.
 ///
 /// Looks for the compiled-in GPU backend: Vulkan ("Vulkan" / "GGV") or CUDA.
